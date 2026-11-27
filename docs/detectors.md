@@ -25,5 +25,20 @@ Span types map to classes through the catalog's `hints.value_types`. The same de
 the generator (`privet_kit.generate.Classifier(detectors=...)`), so a model that finds names in
 prompts also finds name columns whose headers say nothing.
 
-Yoshida-Rachel's on-device PII model (ONNX: `input_ids`, `attention_mask` → `logits`,
-`category_logits`, `text_vec`) is planned as an optional detector package.
+## Privet Sense
+
+[Privet Sense](https://github.com/kannancet/privet-sense) is the project's open-weight model. One
+release folder (`model.onnx`, `tokenizer.json`, `labels.json`) gives three things:
+
+- **Values:** names, organizations, addresses, locations, dates of birth, ID numbers, usernames and
+  secrets in free text.
+- **Topics:** a probability for each Privet topic class (`confidential.*` and the GDPR special
+  categories `special.*`), even without cue words.
+- **Meaning match:** a text vector that matches an organization's own concepts by their
+  description. Used only when the release's `labels.json` marks `text_vec` as `ready`.
+
+```bash
+pip install "privet-kit[sense]"
+privet-kit generate postgresql://reader@db/crm --name acme --org Acme --sense ./privet-sense-v1
+privet-kit serve acme.privet.yaml --mcp --sense ./privet-sense-v1      # or PRIVET_SENSE_MODEL=...
+```

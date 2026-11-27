@@ -116,10 +116,15 @@ class Engine:
                 out.append(self._finding(t["class"], destination, "term", f"names '{t['term']}'", start=mt.start(), end=mt.end()))
         for cid, conf, ev in self.cl.topics(text):
             out.append(self._finding(cid, destination, "topic", ev[0]["detail"]))
+        sense = next((d for d in self.cl.detectors if hasattr(d, "concept_probability")), None)
         for cid, rxs in self.concept_cues.items():
             hit = sorted({q for q, rx in rxs if rx.search(text)})
+            c = self.model.concepts[cid]
+            p = sense.concept_probability(text, c["label"], c["description"]) if sense else None
             if hit:
                 out.append(self._finding(cid, destination, "concept", "cues: " + ", ".join(hit[:6])))
+            elif p is not None and p >= 0.5:
+                out.append(self._finding(cid, destination, "concept", f"{sense.name} meaning match ({p:.2f})"))
         return out
 
     def _text(self, text, destination):

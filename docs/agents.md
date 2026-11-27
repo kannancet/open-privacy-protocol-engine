@@ -48,4 +48,4 @@ It needs no network access of its own.
 ## What checking does not do
 
 An agent that asks is protected; an agent that does not ask is not. Enforcement (a proxy that
-inspects traffic, such as Shadow) is a separate layer that can use the same privacy model.
+inspects traffic) is a separate layer that can use the same privacy model.

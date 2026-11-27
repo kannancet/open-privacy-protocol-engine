@@ -4,7 +4,7 @@ from collections import Counter
 import privet
 
 
-def report(doc):
+def report(doc, removed=(), preset=None):
     m = privet.Model(doc)
     L = [f"# Privacy model review: {doc['name']}", "",
          f"Organization: {doc['organization']}. Catalog: {doc['catalog']['name']} {doc['catalog']['version']}. "
@@ -42,6 +42,21 @@ def report(doc):
     if doc.get("identifiers"):
         L += ["## Identifier formats", "", "| Id | Label | Class | Pattern | Status |", "|---|---|---|---|---|"]
         L += [f"| {i['id']} | {i['label']} | {m.label(i['class'])} | `{i['pattern']}` | {i['status']} |" for i in doc["identifiers"]]
+        L.append("")
+    if removed:
+        L += ["## Removed by hygiene checks", "", "| Field | Value | Reason |", "|---|---|---|"]
+        L += [f"| {x['field']} | {x['value']} | {x['reason']} |" for x in removed]
+        L.append("")
+    found = {c["class"] for s in doc["sources"] for d in s["datasets"]
+             for c in [c for f in d.get("fields", []) for c in f.get("classes", [])] + d.get("topics", [])}
+    if preset:
+        missing = [c for c in preset["focus_classes"] if c not in found]
+        L += [f"## Industry preset: {preset['label']}", "",
+              "Classes this industry usually holds that were not found; check whether they exist in sources not "
+              "connected yet:" if missing else "Every class this industry usually holds was found.", ""]
+        L += [f"- {m.label(c)} (`{c}`)" for c in missing]
+        if preset.get("typical_identifiers"):
+            L += ["", "Identifiers typical of the industry: " + ", ".join(preset["typical_identifiers"]) + "."]
         L.append("")
     L += ["## To do", "",
           f"- {todo} proposed classification{'s' if todo != 1 else ''} to review; mark each `certified` or remove it.",

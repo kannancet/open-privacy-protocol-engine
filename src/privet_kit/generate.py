@@ -13,6 +13,7 @@ import privet
 
 from . import __version__
 from .detect import RuleDetector, detect, value_shape
+from .hygiene import is_null
 
 # Detector type -> class, where a type could mean several classes.
 TYPE_CLASS = {"ID_NUMBER": "personal.government_id", "SECRET": "credential.secret", "API_KEY": "credential.secret",
@@ -68,6 +69,8 @@ class Classifier:
         self.type_class.update(TYPE_CLASS)
         self.cues = {cid: [(q, cue_regex(q)) for q in c.get("hints", {}).get("cues", [])]
                      for cid, c in self.catalog.classes.items() if c["kind"] == "topic"}
+        # Detectors that also score topic classes (Privet Sense).
+        self.topic_detectors = [d for d in self.detectors if hasattr(d, "topics")]
 
     # ---------------------------------------------------------------- columns
     def column(self, col, table_name=""):
@@ -84,7 +87,7 @@ class Classifier:
                 best = 0.0
             if best:
                 found[cid] = [best, [{"kind": "name", "detail": f"name hint '{hint}'"}]]
-        vals = [str(v).strip() for v in col.samples if str(v).strip()][:500]
+        vals = [str(v).strip() for v in col.samples if not is_null(v) and str(v).strip()][:500]
         if vals:
             hits = Counter()
             for v in vals:
@@ -102,15 +105,15 @@ class Classifier:
                     found[cid][1].append(ev)
                 else:
                     found[cid] = [score, [ev]]
-            if self.is_text(vals):
+            if self.is_text(vals) or (self.topic_detectors and self.is_text(vals, min_avg=25)):
                 for cid, conf, ev in self.topics("\n".join(vals), per_text=vals):
                     if cid not in found:
                         found[cid] = [conf, ev]
         return [(cid, round(min(conf, 0.99), 3), ev) for cid, (conf, ev) in found.items() if conf >= MIN_CONF]
 
     @staticmethod
-    def is_text(vals):
-        return sum(len(v) for v in vals) / len(vals) >= 40 and sum(" " in v for v in vals) >= 0.5 * len(vals)
+    def is_text(vals, min_avg=40):
+        return sum(len(v) for v in vals) / len(vals) >= min_avg and sum(" " in v for v in vals) >= 0.5 * len(vals)
 
     # ---------------------------------------------------------------- free text
     def topics(self, text, per_text=None, extra_cues=None):
@@ -119,6 +122,23 @@ class Classifier:
         for cid, qs in (extra_cues or {}).items():
             cues[cid] = [(q, cue_regex(q)) for q in qs]
         out = []
+        model = {}
+        for d in self.topic_detectors:
+            if per_text:
+                vals = per_text[:50]
+                hits = {}
+                for t in vals:
+                    for cid, p in d.topics(t):
+                        hits[cid] = hits.get(cid, 0) + 1
+                for cid, n in hits.items():
+                    share = n / len(vals)
+                    if share >= 0.1 and cid in self.catalog:
+                        model[cid] = (min(0.95, 0.55 + 0.4 * share),
+                                      {"kind": "detector", "detail": f"{d.name} topic", "share": round(share, 3), "sampled": len(vals)})
+            else:
+                for cid, p in d.topics(text):
+                    if cid in self.catalog:
+                        model[cid] = (round(p, 3), {"kind": "detector", "detail": f"{d.name} topic ({p:.2f})"})
         for cid, rxs in cues.items():
             hit = sorted({q for q, rx in rxs if rx.search(text)})
             if not hit:
@@ -130,7 +150,12 @@ class Classifier:
             ev = {"kind": "detector", "detail": "cues: " + ", ".join(hit[:6])}
             if share is not None:
                 ev.update(share=round(share, 3), sampled=len(per_text))
-            out.append((cid, round(conf, 3), [ev]))
+            if cid in model:
+                conf = max(conf, model[cid][0]); ev = [ev, model.pop(cid)[1]]
+            else:
+                ev = [ev]
+            out.append((cid, round(min(conf, 0.99), 3), ev))
+        out += [(cid, round(c, 3), [ev]) for cid, (c, ev) in model.items() if c >= MIN_CONF]
         return out
 
     def document_classes(self, text, extra_cues=None):
