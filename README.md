@@ -144,5 +144,4 @@ Contributions are welcome: connectors, detectors, tests and documentation. Read
 ## License
 
 Licensed under the [Apache License, Version 2.0](LICENSE). Part of the Open Privacy Protocol
-project, which is intended for proposal to the Apache Software Foundation Incubator; it is not an
-ASF project.
+project.
