@@ -16,7 +16,9 @@ from .generate import Classifier, cue_regex
 class Engine:
     def __init__(self, model, detectors=None):
         self.model = model if isinstance(model, opp.Model) else opp.Model(model)
-        self.cl = Classifier(self.model.catalog, detectors if detectors is not None else [RuleDetector()])
+        custom = {st["class"]: {k: st[k] for k in ("name_hints", "cues") if st.get(k)}
+                  for st in self.model.doc.get("classifications", [])}
+        self.cl = Classifier(self.model.catalog, detectors if detectors is not None else [RuleDetector()], custom)
         m = self.model
         self.concept_cues = {cid: [(q, cue_regex(q)) for q in c.get("cues", []) + c.get("synonyms", [])]
                              for cid, c in m.concepts.items()}

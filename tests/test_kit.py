@@ -67,7 +67,7 @@ def test_generated_classes(model_doc):
     assert classes_of(model_doc, "payments.csv", "card_number") == {"personal.payment_card"}
     assert classes_of(model_doc, "payments.csv", "cardholder") == {"personal.name"}
     assert classes_of(model_doc, "events.jsonl", "user.email") == {"personal.email"}
-    assert {"confidential.financial", "confidential.marking", "confidential.customers"} <= classes_of(model_doc, "board-update.md", None)
+    assert {"confidential.revenue", "confidential.marking", "confidential.customers"} <= classes_of(model_doc, "board-update.md", None)
     ids = {i["pattern"] for i in model_doc["identifiers"]}
     assert ids == {"CE-[0-9]{6}"}
     assert all(c["status"] == "proposed" for s in model_doc["sources"] for d in s["datasets"]

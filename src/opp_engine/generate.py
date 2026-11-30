@@ -59,7 +59,9 @@ def cue_regex(cue):
 
 
 class Classifier:
-    def __init__(self, catalog=None, detectors=None):
+    def __init__(self, catalog=None, detectors=None, custom=None):
+        """custom: {class or concept id: {"name_hints": [...], "cues": [...]}} from a model's classifications and concepts."""
+        self.custom = custom or {}
         self.catalog = catalog or opp.baseline()
         self.detectors = detectors if detectors is not None else [RuleDetector()]
         self.type_class = {}
@@ -69,6 +71,9 @@ class Classifier:
         self.type_class.update(TYPE_CLASS)
         self.cues = {cid: [(q, cue_regex(q)) for q in c.get("hints", {}).get("cues", [])]
                      for cid, c in self.catalog.classes.items() if c["kind"] == "topic"}
+        for cid, extra in self.custom.items():
+            if extra.get("cues"):
+                self.cues.setdefault(cid, []).extend((q, cue_regex(q)) for q in extra["cues"])
         # Detectors that also score topic classes (OPP Model).
         self.topic_detectors = [d for d in self.detectors if hasattr(d, "topics")]
 
@@ -77,15 +82,19 @@ class Classifier:
         """[(class, confidence, evidence)] for one column."""
         toks = tokens(col.name)
         found = {}
-        for cid, c in self.catalog.classes.items():
+        hint_sets = [(cid, c.get("hints", {}).get("name_hints", [])) for cid, c in self.catalog.classes.items()]
+        hint_sets += [(cid, x.get("name_hints", [])) for cid, x in self.custom.items()]
+        for cid, names in hint_sets:
             best, hint = 0.0, None
-            for h in c.get("hints", {}).get("name_hints", []):
+            for h in names:
                 sc = name_score(toks, h)
                 if sc > best:
                     best, hint = sc, h
             if best and cid == "personal.name" and set(toks) & NOT_A_PERSON:
                 best = 0.0
             if best:
+                if cid in found and found[cid][0] >= best:
+                    continue
                 found[cid] = [best, [{"kind": "name", "detail": f"name hint '{hint}'"}]]
         vals = [str(v).strip() for v in col.samples if not is_null(v) and str(v).strip()][:500]
         if vals:
@@ -199,8 +208,14 @@ def _id(text):
 def generate(sources, name, organization, catalog=None, detectors=None, previous=None):
     """A privacy-model document (dict) for connectors.Source objects. `previous` (a model document) keeps
     its certified entries, concepts, terms and rules."""
-    cl = Classifier(catalog, detectors)
     prev = previous or {}
+    custom = {}
+    for st in prev.get("classifications", []):
+        custom.setdefault(st["class"], {}).update({k: st[k] for k in ("name_hints", "cues") if st.get(k)})
+    for c in prev.get("concepts", []):
+        if c.get("name_hints"):
+            custom.setdefault(c["id"], {})["name_hints"] = c["name_hints"]
+    cl = Classifier(catalog, detectors, custom)
     concept_cues = {c["id"]: c.get("cues", []) + c.get("synonyms", []) for c in prev.get("concepts", [])}
     identifiers = {i["id"]: i for i in prev.get("identifiers", []) if i["status"] == "certified"}
     prev_fields = {(s["id"], d["name"], f["name"]): f for s in prev.get("sources", [])
@@ -255,7 +270,7 @@ def generate(sources, name, organization, catalog=None, detectors=None, previous
         "catalog": {"name": cl.catalog.name, "version": cl.catalog.version},
         "sources": out_sources,
     }
-    for k in ("description", "concepts", "terms", "rules", "extensions"):
+    for k in ("description", "classifications", "concepts", "terms", "rules", "extensions"):
         if prev.get(k):
             doc[k] = prev[k]
     if identifiers:

@@ -68,6 +68,16 @@ sources:
           - {class: confidential.people, confidence: 0.7, status: proposed,
              evidence: [{kind: detector, detail: "cues: performance review, offer letter"}]}
 
+# How this company classifies catalog classes: stricter levels and its own names for them.
+classifications:
+  - class: confidential.revenue
+    sensitivity: restricted
+    handling: block
+    name_hints: [monthly_bookings]
+    cues: [bookings number]
+    reason: Revenue figures are shared with investors only.
+    status: certified
+
 concepts:
   - id: org.coachee_notes
     label: Coachee session notes
@@ -78,6 +88,7 @@ concepts:
     cues: [coaching session, coachee struggles, next session]
     status: certified
   - id: org.pricing_exceptions
+    name_hints: [special_discount_pct]
     label: Pricing exceptions
     description: Discounts and custom prices agreed with individual enterprise clients outside the published price list.
     extends: confidential.financial
