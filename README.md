@@ -25,6 +25,12 @@
   <a href="https://github.com/kannancet/open-privacy-protocol/blob/main/spec/spec.md"><b>Specification</b></a>
 </p>
 
+<!-- opp-nav:start -->
+<p align="center">
+  <a href="https://opp.getshadow.dev/">opp.getshadow.dev</a> &nbsp;|&nbsp; <a href="https://github.com/kannancet/open-privacy-protocol">OPP Spec</a> &nbsp;·&nbsp; <b>OPP Engine</b> &nbsp;·&nbsp; <a href="https://github.com/kannancet/open-privacy-protocol-model">OPP Model</a>
+</p>
+<!-- opp-nav:end -->
+
 ---
 
 **OPP Engine** is the reference toolkit of the [Open Privacy Protocol](https://github.com/kannancet/open-privacy-protocol).
@@ -103,6 +109,27 @@ docker run --rm -p 8765:8765 -v "$PWD/acme.opp.yaml:/model.opp.yaml" -e OPP_TOKE
 ## Status
 
 `0.1.0.dev0`, tracking OPP `0.1.0.dev0`. Interfaces may change before `0.1.0`.
+
+<!-- opp-project:start -->
+## One project, three repositories
+
+Open Privacy Protocol is developed as three repositories that version together. This repository implements the standard: it reads and writes the documents defined in the spec, and uses the model as an optional detector.
+
+| Part | Repository | What it is | Docs |
+|---|---|---|---|
+| **OPP Spec** | [`open-privacy-protocol`](https://github.com/kannancet/open-privacy-protocol) | The standard: specification, JSON Schemas, baseline catalog, industry presets, reference validator | [Docs](https://opp.getshadow.dev/spec/) |
+| **OPP Engine** | [`open-privacy-protocol-engine`](https://github.com/kannancet/open-privacy-protocol-engine) **(this repository)** | Generates a privacy model from your sources and serves it to agents over MCP and HTTP | [Docs](https://opp.getshadow.dev/engine/) |
+| **OPP Model** | [`open-privacy-protocol-model`](https://github.com/kannancet/open-privacy-protocol-model) | Open-weight model that finds private values and confidential topics in text, on CPU | [Docs](https://opp.getshadow.dev/model/) |
+
+```
+  your sources ──► OPP Engine ──► acme.opp.yaml ──► OPP Engine ──► any agent
+                   generate       (OPP Spec)        serve          MCP / HTTP
+                       ▲                               ▲
+                       └────────── OPP Model ──────────┘
+```
+
+Website and documentation: **[opp.getshadow.dev](https://opp.getshadow.dev/)**
+<!-- opp-project:end -->
 
 ## Contributing
 
