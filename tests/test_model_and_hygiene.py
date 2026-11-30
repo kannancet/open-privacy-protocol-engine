@@ -59,7 +59,7 @@ def test_opp_model_finds_values_topics_and_concepts(opp_model):
 
 
 def test_engine_uses_opp_model(opp_model):
-    m = opp.Model("../open-privacy-protocol/examples/northwind-coaching.opp.yaml")
+    m = opp.Model(str(__import__("pathlib").Path(__file__).parent / "fixtures" / "northwind-coaching.opp.yaml"))
     eng = Engine(m, detectors=[RuleDetector(), opp_model])
     r = eng.check("Mara Lindqvist has chemotherapy today", "external_ai")
     classes = {f["class"] for f in r["findings"]}
@@ -71,7 +71,7 @@ def test_engine_uses_opp_model(opp_model):
 
 
 def test_hygiene_removes_fragments_and_bad_patterns():
-    doc = opp.read("../open-privacy-protocol/examples/northwind-coaching.opp.yaml")
+    doc = opp.read(str(__import__("pathlib").Path(__file__).parent / "fixtures" / "northwind-coaching.opp.yaml"))
     doc["concepts"][0]["cues"] += ["of the", "do not share", "session with"]
     doc["terms"] += [{"term": "CEO", "class": "confidential.product", "status": "proposed"},
                      {"term": "coachmatch ai", "class": "confidential.product", "status": "proposed"}]

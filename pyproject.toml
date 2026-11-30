@@ -4,13 +4,22 @@ build-backend = "hatchling.build"
 
 [project]
 name = "open-privacy-protocol-engine"
-version = "0.1.0.dev0"
-description = "Generate OPP privacy models from any data source and serve them to agents over HTTP and MCP"
+dynamic = ["version"]
+description = "OPP Engine: generate Open Privacy Protocol privacy models from any data source and serve them to agents over HTTP and MCP"
 readme = "README.md"
 license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "The Open Privacy Protocol Authors" }]
+keywords = ["privacy", "pii", "pii-redaction", "data-classification", "llm", "ai-agents", "mcp", "confidential-ai", "gdpr", "open-privacy-protocol"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Topic :: Security",
+]
 requires-python = ">=3.10"
 dependencies = [
-  "open-privacy-protocol @ git+https://github.com/kannancet/open-privacy-protocol.git",
+  "open-privacy-protocol>=0.1.0a1",
   "pyyaml>=6.0",
   "sqlalchemy>=2.0",
 ]
@@ -27,11 +36,16 @@ mysql = ["pymysql>=1.1"]
 all = ["open-privacy-protocol-engine[server,mcp,documents,parquet,model,mongodb]"]
 test = ["pytest>=8", "httpx>=0.27", "open-privacy-protocol-engine[server,mcp,documents,model,mongodb]"]
 
+[project.urls]
+Homepage = "https://openprivacyprotocol.com/engine/"
+Documentation = "https://openprivacyprotocol.com/engine/data-sources/"
+Source = "https://github.com/kannancet/open-privacy-protocol-engine"
+
 [project.scripts]
 opp-engine = "opp_engine.cli:main"
 
-[tool.hatch.metadata]
-allow-direct-references = true
+[tool.hatch.version]
+path = "src/opp_engine/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/opp_engine"]

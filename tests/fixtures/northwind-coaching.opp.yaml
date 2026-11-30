@@ -1,0 +1,109 @@
+# A fictional coaching company's privacy model. Written by hand to show every part of the
+# standard; opp-engine generates the same kind of document from real sources.
+opp: "0.1.0.dev0"
+name: northwind-coaching
+organization: Northwind Coaching Ltd (fictional)
+description: CRM, session notes and the coach handbook of a small leadership-coaching company.
+catalog: {name: baseline, version: "0.1.0"}
+
+sources:
+  - id: crm
+    type: database
+    locator: postgresql://crm.internal/crm
+    description: Customer and coachee records.
+    datasets:
+      - name: public.coachees
+        type: table
+        fields:
+          - name: coachee_id
+            datatype: VARCHAR(9)
+            identifier: coachee_id
+            classes:
+              - class: personal.record_identifier
+                confidence: 0.97
+                status: certified
+                evidence:
+                  - {kind: name, detail: "column name contains 'id' and matches the coachee identifier"}
+                  - {kind: values, detail: "matches CE-######", share: 1.0, sampled: 200}
+          - name: full_name
+            datatype: TEXT
+            classes:
+              - class: personal.name
+                confidence: 0.95
+                status: certified
+                evidence: [{kind: name, detail: "name hint 'full_name'"}]
+          - name: email
+            datatype: TEXT
+            classes:
+              - class: personal.email
+                confidence: 0.99
+                status: certified
+                evidence: [{kind: values, detail: "EMAIL detector", share: 0.98, sampled: 200}]
+          - name: employer
+            datatype: TEXT
+            classes:
+              - {class: personal.affiliation, confidence: 0.8, status: proposed}
+          - name: plan_tier
+            datatype: TEXT
+          - name: created_at
+            datatype: TIMESTAMP
+      - name: public.session_notes
+        type: table
+        fields:
+          - name: coachee_id
+            identifier: coachee_id
+            classes:
+              - {class: personal.record_identifier, confidence: 0.97, status: certified}
+          - name: note
+            datatype: TEXT
+            classes:
+              - {class: org.coachee_notes, confidence: 0.9, status: certified}
+  - id: handbook
+    type: document
+    locator: https://intranet.northwind.example/handbook
+    datasets:
+      - name: Coach handbook
+        type: document
+        topics:
+          - {class: confidential.people, confidence: 0.7, status: proposed,
+             evidence: [{kind: detector, detail: "cues: performance review, offer letter"}]}
+
+concepts:
+  - id: org.coachee_notes
+    label: Coachee session notes
+    description: Notes a coach writes about a named coachee during or after a session, including goals, struggles and feedback.
+    extends: confidential.people
+    sensitivity: restricted       # stricter than the class default (confidential)
+    synonyms: [session notes, coaching notes]
+    cues: [coaching session, coachee struggles, next session]
+    status: certified
+  - id: org.pricing_exceptions
+    label: Pricing exceptions
+    description: Discounts and custom prices agreed with individual enterprise clients outside the published price list.
+    extends: confidential.financial
+    cues: [special discount, custom price, enterprise discount]
+    status: proposed
+
+identifiers:
+  - id: coachee_id
+    label: Coachee ID
+    class: personal.record_identifier
+    pattern: "CE-[0-9]{6}"
+    keywords: [coachee, client]
+    status: certified
+
+terms:
+  - {term: CoachMatch AI, class: confidential.product, status: certified}
+  - {term: Project Juniper, class: confidential.product, status: proposed}
+
+rules:
+  overrides:
+    - target: org.coachee_notes
+      destination: internal
+      action: pseudonymize
+      reason: Coaches share notes internally only with the coachee's name replaced.
+
+provenance:
+  generator: hand-written example
+  generated_at: "2026-11-27T09:00:00Z"
+  reviewed_by: [privacy lead]

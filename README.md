@@ -62,7 +62,7 @@ review report or the logs.**
 ## Quick start
 
 ```bash
-pip install "open-privacy-protocol-engine[server,mcp,documents] @ git+https://github.com/kannancet/open-privacy-protocol-engine.git"
+pip install "open-privacy-protocol-engine[server,mcp,documents]"
 
 python tests/sample_data.py demo            # a synthetic CRM database, exports and documents
 opp-engine generate sqlite:///demo/crm.db demo/exports demo/docs \
