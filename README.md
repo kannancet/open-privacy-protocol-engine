@@ -102,6 +102,7 @@ docker run --rm -p 8765:8765 -v "$PWD/acme.opp.yaml:/model.opp.yaml" -e OPP_TOKE
 
 ## Documentation
 
+- [Connecting data sources](docs/data-sources.md): SQL and NoSQL databases, files, folders and web pages, with install and URL examples
 - [Connecting agents](docs/agents.md): MCP tools, REST endpoints, system-prompt guidance
 - [Detectors and OPP Model](docs/detectors.md): built-in rules, custom detectors, the open-weight model
 - [OPP specification](https://github.com/kannancet/open-privacy-protocol/blob/main/spec/spec.md): the document kinds this engine reads and writes
