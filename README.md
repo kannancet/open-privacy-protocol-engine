@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://opp.getshadow.dev/engine/">
+  <a href="https://openprivacyprotocol.com/engine/">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-transparent-white.png">
       <img src="assets/brand/logo-transparent-dark.png" alt="Open Privacy Protocol" width="440">
@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://opp.getshadow.dev/engine/"><b>Documentation</b></a> ·
+  <a href="https://openprivacyprotocol.com/engine/"><b>Documentation</b></a> ·
   <a href="#quick-start"><b>Quick start</b></a> ·
   <a href="docs/agents.md"><b>Connect agents</b></a> ·
   <a href="docs/detectors.md"><b>Detectors</b></a> ·
@@ -27,7 +27,7 @@
 
 <!-- opp-nav:start -->
 <p align="center">
-  <a href="https://opp.getshadow.dev/">opp.getshadow.dev</a> &nbsp;|&nbsp; <a href="https://github.com/kannancet/open-privacy-protocol">OPP Spec</a> &nbsp;·&nbsp; <b>OPP Engine</b> &nbsp;·&nbsp; <a href="https://github.com/kannancet/open-privacy-protocol-model">OPP Model</a>
+  <a href="https://openprivacyprotocol.com/">openprivacyprotocol.com</a> &nbsp;|&nbsp; <a href="https://github.com/kannancet/open-privacy-protocol">OPP Spec</a> &nbsp;·&nbsp; <b>OPP Engine</b> &nbsp;·&nbsp; <a href="https://github.com/kannancet/open-privacy-protocol-model">OPP Model</a>
 </p>
 <!-- opp-nav:end -->
 
@@ -104,7 +104,7 @@ docker run --rm -p 8765:8765 -v "$PWD/acme.opp.yaml:/model.opp.yaml" -e OPP_TOKE
 - [Connecting agents](docs/agents.md): MCP tools, REST endpoints, system-prompt guidance
 - [Detectors and OPP Model](docs/detectors.md): built-in rules, custom detectors, the open-weight model
 - [OPP specification](https://github.com/kannancet/open-privacy-protocol/blob/main/spec/spec.md): the document kinds this engine reads and writes
-- [Website](https://opp.getshadow.dev/engine/)
+- [Website](https://openprivacyprotocol.com/engine/)
 
 ## Status
 
@@ -117,9 +117,9 @@ Open Privacy Protocol is developed as three repositories that version together. 
 
 | Part | Repository | What it is | Docs |
 |---|---|---|---|
-| **OPP Spec** | [`open-privacy-protocol`](https://github.com/kannancet/open-privacy-protocol) | The standard: specification, JSON Schemas, baseline catalog, industry presets, reference validator | [Docs](https://opp.getshadow.dev/spec/) |
-| **OPP Engine** | [`open-privacy-protocol-engine`](https://github.com/kannancet/open-privacy-protocol-engine) **(this repository)** | Generates a privacy model from your sources and serves it to agents over MCP and HTTP | [Docs](https://opp.getshadow.dev/engine/) |
-| **OPP Model** | [`open-privacy-protocol-model`](https://github.com/kannancet/open-privacy-protocol-model) | Open-weight model that finds private values and confidential topics in text, on CPU | [Docs](https://opp.getshadow.dev/model/) |
+| **OPP Spec** | [`open-privacy-protocol`](https://github.com/kannancet/open-privacy-protocol) | The standard: specification, JSON Schemas, baseline catalog, industry presets, reference validator | [Docs](https://openprivacyprotocol.com/spec/) |
+| **OPP Engine** | [`open-privacy-protocol-engine`](https://github.com/kannancet/open-privacy-protocol-engine) **(this repository)** | Generates a privacy model from your sources and serves it to agents over MCP and HTTP | [Docs](https://openprivacyprotocol.com/engine/) |
+| **OPP Model** | [`open-privacy-protocol-model`](https://github.com/kannancet/open-privacy-protocol-model) | Open-weight model that finds private values and confidential topics in text, on CPU | [Docs](https://openprivacyprotocol.com/model/) |
 
 ```
   your sources ──► OPP Engine ──► acme.opp.yaml ──► OPP Engine ──► any agent
@@ -128,7 +128,7 @@ Open Privacy Protocol is developed as three repositories that version together. 
                        └────────── OPP Model ──────────┘
 ```
 
-Website and documentation: **[opp.getshadow.dev](https://opp.getshadow.dev/)**
+Website and documentation: **[openprivacyprotocol.com](https://openprivacyprotocol.com/)**
 <!-- opp-project:end -->
 
 ## Contributing
