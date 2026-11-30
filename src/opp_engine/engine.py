@@ -1,13 +1,13 @@
 """Query engine: "I am about to send this to that destination. Is it safe, and what in it is confidential?"
 
-It applies a privacy model (privet spec section 5) to text or records and returns a verdict, every
+It applies a privacy model (opp spec section 5) to text or records and returns a verdict, every
 finding with its class, sensitivity, action and reason, and a version of the content that is safe to
 send (None when the verdict is block or review). Findings carry offsets or field names, never the
 values themselves."""
 import re
 from collections import defaultdict
 
-import privet
+import opp
 
 from .detect import RuleDetector, detect
 from .generate import Classifier, cue_regex
@@ -15,7 +15,7 @@ from .generate import Classifier, cue_regex
 
 class Engine:
     def __init__(self, model, detectors=None):
-        self.model = model if isinstance(model, privet.Model) else privet.Model(model)
+        self.model = model if isinstance(model, opp.Model) else opp.Model(model)
         self.cl = Classifier(self.model.catalog, detectors if detectors is not None else [RuleDetector()])
         m = self.model
         self.concept_cues = {cid: [(q, cue_regex(q)) for q in c.get("cues", []) + c.get("synonyms", [])]
@@ -28,8 +28,8 @@ class Engine:
 
     # ---------------------------------------------------------------- public API
     def check(self, content, destination="external_ai", dataset=None):
-        if destination not in privet.DESTINATIONS:
-            raise ValueError(f"destination must be one of {privet.DESTINATIONS}")
+        if destination not in opp.DESTINATIONS:
+            raise ValueError(f"destination must be one of {opp.DESTINATIONS}")
         if isinstance(content, str):
             findings, safe = self._text(content, destination)
         elif isinstance(content, dict):
@@ -39,7 +39,7 @@ class Engine:
             findings, safe = self._records(content, destination, dataset)
         else:
             raise ValueError("content must be text, a record (object) or a list of records")
-        verdict = privet.strictest_action([f["action"] for f in findings])
+        verdict = opp.strictest_action([f["action"] for f in findings])
         return {
             "verdict": verdict,
             "destination": destination,
@@ -57,7 +57,7 @@ class Engine:
         def entry(kind, cid, **kw):
             s, h = m.profile(cid)
             return {"kind": kind, "class": cid, "label": m.label(cid), "sensitivity": s, "handling": h,
-                    "actions": {d: m.action(cid, d) for d in privet.DESTINATIONS}, **kw}
+                    "actions": {d: m.action(cid, d) for d in opp.DESTINATIONS}, **kw}
         for cid, c in list(m.catalog.classes.items()) + list(m.concepts.items()):
             if q in cid.lower() or q in c["label"].lower() or q in c.get("description", "").lower():
                 out.append(entry("concept" if cid in m.concepts else "class", cid, description=c["description"]))
@@ -116,15 +116,15 @@ class Engine:
                 out.append(self._finding(t["class"], destination, "term", f"names '{t['term']}'", start=mt.start(), end=mt.end()))
         for cid, conf, ev in self.cl.topics(text):
             out.append(self._finding(cid, destination, "topic", ev[0]["detail"]))
-        sense = next((d for d in self.cl.detectors if hasattr(d, "concept_probability")), None)
+        opp_model = next((d for d in self.cl.detectors if hasattr(d, "concept_probability")), None)
         for cid, rxs in self.concept_cues.items():
             hit = sorted({q for q, rx in rxs if rx.search(text)})
             c = self.model.concepts[cid]
-            p = sense.concept_probability(text, c["label"], c["description"]) if sense else None
+            p = opp_model.concept_probability(text, c["label"], c["description"]) if opp_model else None
             if hit:
                 out.append(self._finding(cid, destination, "concept", "cues: " + ", ".join(hit[:6])))
             elif p is not None and p >= 0.5:
-                out.append(self._finding(cid, destination, "concept", f"{sense.name} meaning match ({p:.2f})"))
+                out.append(self._finding(cid, destination, "concept", f"{opp_model.name} meaning match ({p:.2f})"))
         return out
 
     def _text(self, text, destination):
@@ -179,7 +179,7 @@ class Engine:
                 else:
                     v2 = v
                 if field_f:
-                    worst = max(field_f, key=lambda x: privet.ACTION_ORDER.index(x["action"]))
+                    worst = max(field_f, key=lambda x: opp.ACTION_ORDER.index(x["action"]))
                     if worst["action"] != "allow" and v is not None:
                         v2 = self._replacement(str(v), worst, counters, seen)
                     findings += field_f

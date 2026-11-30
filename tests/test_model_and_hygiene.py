@@ -1,12 +1,12 @@
-"""Privet Sense adapter (with a stub model, so no download is needed) and hygiene."""
+"""OPP Model adapter (with a stub model, so no download is needed) and hygiene."""
 import numpy as np
 import pytest
 
-import privet
-from privet_kit.detect import RuleDetector
-from privet_kit.engine import Engine
-from privet_kit.hygiene import clean_model
-from privet_kit.sense import SenseDetector
+import opp
+from opp_engine.detect import RuleDetector
+from opp_engine.engine import Engine
+from opp_engine.hygiene import clean_model
+from opp_engine.model_detector import OppModelDetector
 
 tokenizers = pytest.importorskip("tokenizers")
 LABELS = {"id2label": {"0": "O", "1": "B-PERSON", "2": "I-PERSON"},
@@ -44,23 +44,23 @@ class StubSession:
 
 
 @pytest.fixture
-def sense():
-    return SenseDetector(session=StubSession(), tokenizer=tokenizer(), labels=LABELS)
+def opp_model():
+    return OppModelDetector(session=StubSession(), tokenizer=tokenizer(), labels=LABELS)
 
 
-def test_sense_finds_values_topics_and_concepts(sense):
+def test_opp_model_finds_values_topics_and_concepts(opp_model):
     text = "Mara Lindqvist has chemotherapy today"
-    spans = sense.find(text)
+    spans = opp_model.find(text)
     assert [(s.type, text[s.start:s.end]) for s in spans] == [("PERSON", "Mara Lindqvist")]
-    assert sense.topics(text) == [("special.health", pytest.approx(0.982, abs=1e-3))]
-    assert sense.topics("the weather is nice") == []
-    assert sense.concept_probability("session with mara", "Coachee notes", "") > 0.9
-    assert sense.concept_probability("the weather is nice", "Coachee notes", "") < 0.1
+    assert opp_model.topics(text) == [("special.health", pytest.approx(0.982, abs=1e-3))]
+    assert opp_model.topics("the weather is nice") == []
+    assert opp_model.concept_probability("session with mara", "Coachee notes", "") > 0.9
+    assert opp_model.concept_probability("the weather is nice", "Coachee notes", "") < 0.1
 
 
-def test_engine_uses_sense(sense):
-    m = privet.Model("../privet/examples/northwind-coaching.privet.yaml")
-    eng = Engine(m, detectors=[RuleDetector(), sense])
+def test_engine_uses_opp_model(opp_model):
+    m = opp.Model("../open-privacy-protocol/examples/northwind-coaching.opp.yaml")
+    eng = Engine(m, detectors=[RuleDetector(), opp_model])
     r = eng.check("Mara Lindqvist has chemotherapy today", "external_ai")
     classes = {f["class"] for f in r["findings"]}
     assert {"personal.name", "special.health"} <= classes and r["verdict"] == "block"
@@ -71,7 +71,7 @@ def test_engine_uses_sense(sense):
 
 
 def test_hygiene_removes_fragments_and_bad_patterns():
-    doc = privet.read("../privet/examples/northwind-coaching.privet.yaml")
+    doc = opp.read("../open-privacy-protocol/examples/northwind-coaching.opp.yaml")
     doc["concepts"][0]["cues"] += ["of the", "do not share", "session with"]
     doc["terms"] += [{"term": "CEO", "class": "confidential.product", "status": "proposed"},
                      {"term": "coachmatch ai", "class": "confidential.product", "status": "proposed"}]
@@ -82,4 +82,4 @@ def test_hygiene_removes_fragments_and_bad_patterns():
     assert ("of the", "stopwords only") in reasons and ("CEO", "generic job title") in reasons
     assert ("session with", "starts/ends with a stopword (fragment)") in reasons and ("coachmatch ai", "duplicate") in reasons
     assert any(r["value"] == "nulls" for r in removed)
-    assert "do not share" in clean["concepts"][0]["cues"] and privet.validate(clean) == []
+    assert "do not share" in clean["concepts"][0]["cues"] and opp.validate(clean) == []

@@ -1,56 +1,117 @@
-# Privet Kit
+<p align="center">
+  <a href="https://opp.getshadow.dev/engine/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-transparent-white.png">
+      <img src="assets/brand/logo-transparent-dark.png" alt="Open Privacy Protocol" width="440">
+    </picture>
+  </a>
+</p>
 
-**Part of Apache Privet. Generate a [Privet](https://github.com/kannancet/privet) privacy model from any data
-source, and serve it to agents so they know what is confidential before they share it.**
+<h3 align="center">OPP Engine</h3>
+
+<p align="center">
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-5689F5?style=flat-square"></a>
+  <a href="https://github.com/kannancet/open-privacy-protocol"><img alt="OPP 0.1.0.dev0" src="https://img.shields.io/badge/OPP-0.1.0.dev0-8964F4?style=flat-square"></a>
+  <img alt="MCP server" src="https://img.shields.io/badge/MCP-server-4C5FD7?style=flat-square">
+  <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-0B1025?style=flat-square&logo=python&logoColor=white">
+  <img alt="Docker" src="https://img.shields.io/badge/docker-ready-0B1025?style=flat-square&logo=docker&logoColor=white">
+</p>
+
+<p align="center">
+  <a href="https://opp.getshadow.dev/engine/"><b>Documentation</b></a> ·
+  <a href="#quick-start"><b>Quick start</b></a> ·
+  <a href="docs/agents.md"><b>Connect agents</b></a> ·
+  <a href="docs/detectors.md"><b>Detectors</b></a> ·
+  <a href="https://github.com/kannancet/open-privacy-protocol/blob/main/spec/spec.md"><b>Specification</b></a>
+</p>
+
+---
+
+**OPP Engine** is the reference toolkit of the [Open Privacy Protocol](https://github.com/kannancet/open-privacy-protocol).
+It connects to an organization's databases, files, documents and web pages, writes a draft
+**privacy model** describing what in them is private or confidential, and serves that model to
+agents so they can check content *before* they share it.
 
 ```
- databases, files,      privet-kit generate      acme.privet.yaml      privet-kit serve      agents
- documents, web pages  ─────────────────────►   (review, certify)   ────────────────────►  (MCP / HTTP)
+ databases, files,       opp-engine generate       acme.opp.yaml       opp-engine serve       agents
+ documents, web pages  ───────────────────────►   (review, certify)  ──────────────────────►  (MCP / HTTP)
 ```
 
-- **Connect anything**: any SQLAlchemy database URL (PostgreSQL, MySQL, SQL Server, Oracle, SQLite,
-  Snowflake, BigQuery, ... with its driver), CSV, TSV, JSON, JSON Lines and Parquet files,
-  text, Markdown, HTML, PDF and Word documents, folders, and web pages.
-- **Generate**: every column is classified against the Privet baseline catalog from its name and its
-  sampled values; text columns and documents get topic classes (health data, HR matters, internal
-  financials, ...); ID columns get their format (`CE-[0-9]{6}`). Each entry carries its evidence and
-  starts `proposed`. Sampled values stay in memory: **nothing in the model, the report or the logs
-  contains a data value.**
-- **Better with Privet Sense**: with the open-weight model installed (`--sense`), names, addresses and
-  confidential topics are found in free text and headerless columns, and concepts match by meaning.
-- **Industry presets**: `--industry 622110` (a NAICS code) or `--industry healthcare` lists the
-  classes that industry usually holds and were not found.
-- **Hygiene**: cues, terms and identifier patterns that would match ordinary text are removed and
-  reported.
-- **Review**: a Markdown report lists what to check. Certified entries survive the next run
-  (`--merge`).
-- **Serve**: the query engine answers `check` (verdict, findings, safe content), `explain` and
-  `list_classes` over MCP or a REST API. Run it next to the agent.
+Everything runs on your own infrastructure. **No data value is ever written into the model, the
+review report or the logs.**
+
+## Features
+
+| | |
+|---|---|
+| **Connect anything** | Any SQLAlchemy database URL (PostgreSQL, MySQL, SQL Server, Oracle, SQLite, Snowflake, BigQuery and more with their drivers); CSV, TSV, JSON, JSON Lines and Parquet files; text, Markdown, HTML, PDF and Word documents; folders and web pages |
+| **Generate** | Every column is classified against the OPP baseline catalog from its name and sampled values; text columns and documents get topic classes (health data, HR matters, internal financials); ID columns get their format (`CE-[0-9]{6}`). Each entry carries its evidence and starts `proposed` |
+| **Better with OPP Model** | With the open-weight [OPP Model](https://github.com/kannancet/open-privacy-protocol-model) (`--opp-model`), names, addresses and confidential topics are found in free text and headerless columns, and the organization's own concepts match by meaning |
+| **Industry presets** | `--industry 622110` (a NAICS code) or `--industry healthcare` lists the classes that industry usually holds and were not found |
+| **Hygiene** | Cues, terms and identifier patterns that would match ordinary text are removed and reported |
+| **Human review** | A Markdown report lists what to check; certified entries survive the next run (`--merge`) |
+| **Serve** | The query engine answers `check` (verdict, findings, safe content), `explain` and `list_classes` over MCP or a REST API |
 
 ## Quick start
 
 ```bash
-pip install -e ../privet -e ".[server,mcp,documents]"
+pip install "open-privacy-protocol-engine[server,mcp,documents] @ git+https://github.com/kannancet/open-privacy-protocol-engine.git"
 
-python tests/sample_data.py demo            # synthetic CRM database, exports and documents
-privet-kit generate sqlite:///demo/crm.db demo/exports demo/docs \
-    --name northwind --org "Northwind (fictional)" -o northwind.privet.yaml --report review.md
+python tests/sample_data.py demo            # a synthetic CRM database, exports and documents
+opp-engine generate sqlite:///demo/crm.db demo/exports demo/docs \
+    --name acme --org "Acme Coaching (fictional)" -o acme.opp.yaml --report review.md
 
-privet-kit check northwind.privet.yaml --dest external_ai "Email jane@acme.example about CE-123456"
-privet-kit serve northwind.privet.yaml --mcp              # for Claude Desktop, Cursor, any MCP client
-privet-kit serve northwind.privet.yaml --http 127.0.0.1:8765
+opp-engine check acme.opp.yaml --dest external_ai "Email jane@example.com about CE-123456"
+opp-engine serve acme.opp.yaml --mcp                     # for any MCP client
+opp-engine serve acme.opp.yaml --http 127.0.0.1:8765      # REST API
 ```
 
 Use a read-only database account. Connection strings are never written into the model; only the
 host and database name are kept.
 
-Docs: [connecting agents](docs/agents.md) · [detectors and Privet Sense](docs/detectors.md) ·
-[Privet specification](https://github.com/kannancet/privet/blob/main/spec/spec.md)
+### Connect an agent over MCP
+
+```json
+{
+  "mcpServers": {
+    "opp": {
+      "command": "opp-engine",
+      "args": ["serve", "/path/to/acme.opp.yaml", "--mcp"]
+    }
+  }
+}
+```
+
+Then tell the agent: *"Before sending data outside the system it came from, call `check`. Send
+`safe_content` instead of the original. If the verdict is `block` or `review`, do not send."*
+See [docs/agents.md](docs/agents.md) for the REST API and tool reference.
+
+### Docker
+
+```bash
+docker build -t opp-engine .
+docker run --rm -p 8765:8765 -v "$PWD/acme.opp.yaml:/model.opp.yaml" -e OPP_TOKEN=change-me opp-engine
+```
+
+## Documentation
+
+- [Connecting agents](docs/agents.md): MCP tools, REST endpoints, system-prompt guidance
+- [Detectors and OPP Model](docs/detectors.md): built-in rules, custom detectors, the open-weight model
+- [OPP specification](https://github.com/kannancet/open-privacy-protocol/blob/main/spec/spec.md): the document kinds this engine reads and writes
+- [Website](https://opp.getshadow.dev/engine/)
 
 ## Status
 
-`0.1.0.dev0`, alongside Privet `0.1.0.dev0`. Part of Privet, intended for the Apache Software Foundation Incubator; not yet an Apache project.
+`0.1.0.dev0`, tracking OPP `0.1.0.dev0`. Interfaces may change before `0.1.0`.
+
+## Contributing
+
+Contributions are welcome: connectors, detectors, tests and documentation. Read
+[CONTRIBUTING.md](CONTRIBUTING.md), report security problems as described in
+[SECURITY.md](SECURITY.md), and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
-Apache License 2.0.
+Licensed under the [Apache License, Version 2.0](LICENSE). Part of the Open Privacy Protocol
+project, which is intended for proposal to the Apache Software Foundation Incubator; it is not an
+ASF project.

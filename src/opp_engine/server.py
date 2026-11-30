@@ -24,7 +24,7 @@ def create_app(engine: Engine, token: Optional[str] = None):
         if token and authorization != f"Bearer {token}":
             raise HTTPException(401, "missing or wrong bearer token")
 
-    app = FastAPI(title="Privet query engine", version="0.1", dependencies=[Depends(auth)])
+    app = FastAPI(title="OPP query engine", version="0.1", dependencies=[Depends(auth)])
 
     @app.get("/healthz")
     def healthz():

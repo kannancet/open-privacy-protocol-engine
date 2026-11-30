@@ -6,12 +6,12 @@ from pathlib import Path
 import pytest
 import yaml
 
-import privet
-from privet_kit.cli import main
-from privet_kit.connectors import connect, safe_locator
-from privet_kit.detect import detect, iban_ok, luhn_ok, value_shape
-from privet_kit.engine import Engine
-from privet_kit.generate import generate
+import opp
+from opp_engine.cli import main
+from opp_engine.connectors import connect, safe_locator
+from opp_engine.detect import detect, iban_ok, luhn_ok, value_shape
+from opp_engine.engine import Engine
+from opp_engine.generate import generate
 
 sys.path.insert(0, str(Path(__file__).parent))
 import sample_data  # noqa: E402
@@ -26,7 +26,7 @@ def data(tmp_path_factory):
 def model_doc(data):
     sources = [connect(data["db"]), connect(data["exports"]), connect(data["docs"])]
     doc = generate(sources, "northwind", "Northwind (fictional)")
-    assert privet.validate(doc) == []
+    assert opp.validate(doc) == []
     return doc
 
 
@@ -88,14 +88,14 @@ def test_certified_entries_survive_regeneration(data, model_doc):
     prev["concepts"] = [{"id": "org.coachee_notes", "label": "Coachee notes", "description": "Notes about a coachee.",
                          "extends": "confidential.people", "cues": ["coachee struggles"], "status": "certified"}]
     again = generate([connect(data["db"])], "northwind", "Northwind (fictional)", previous=prev)
-    assert privet.validate(again) == []
+    assert opp.validate(again) == []
     emp = next(f for s in again["sources"] for d in s["datasets"] if d["name"] == "coachees" for f in d["fields"] if f["name"] == "employer")
     assert emp["classes"][0]["status"] == "certified" and emp["classes"][0]["class"] == "personal.name"
     assert again["concepts"][0]["id"] == "org.coachee_notes"
 
 
 def test_engine_text_and_records(model_doc):
-    eng = Engine(privet.Model(model_doc))
+    eng = Engine(opp.Model(model_doc))
     r = eng.check("Write to jane@acme.example about CE-123456 and CE-123456 again.", "external_ai")
     assert r["verdict"] == "pseudonymize"
     assert r["safe_content"] == "Write to <EMAIL_1> about <RECORD_IDENTIFIER_1> and <RECORD_IDENTIFIER_1> again."
@@ -114,8 +114,8 @@ def test_engine_text_and_records(model_doc):
 
 def test_http_api(model_doc):
     from fastapi.testclient import TestClient
-    from privet_kit.server import create_app
-    c = TestClient(create_app(Engine(privet.Model(model_doc)), token="t0k"))
+    from opp_engine.server import create_app
+    c = TestClient(create_app(Engine(opp.Model(model_doc)), token="t0k"))
     assert c.get("/healthz").status_code == 401
     h = {"Authorization": "Bearer t0k"}
     r = c.post("/v1/check", json={"content": "mail me at a@b.example", "destination": "external_ai"}, headers=h).json()
@@ -125,8 +125,8 @@ def test_http_api(model_doc):
 
 
 def test_mcp_tools(model_doc):
-    from privet_kit.mcp_server import build
-    mcp = build(Engine(privet.Model(model_doc)))
+    from opp_engine.mcp_server import build
+    mcp = build(Engine(opp.Model(model_doc)))
     names = {t.name for t in asyncio.run(mcp.list_tools())}
     assert names == {"check", "explain", "list_classes"}
     out = asyncio.run(mcp.call_tool("check", {"content": "card 4111 1111 1111 1111", "destination": "external_ai"}))
@@ -136,9 +136,9 @@ def test_mcp_tools(model_doc):
 
 
 def test_cli_generate_and_check(data, tmp_path, capsys):
-    out = tmp_path / "m.privet.yaml"
+    out = tmp_path / "m.opp.yaml"
     assert main(["generate", data["db"], "--name", "t", "--org", "T", "-o", str(out), "--report", str(tmp_path / "r.md")]) == 0
-    assert privet.validate(out) == [] and "Privacy model review" in (tmp_path / "r.md").read_text()
+    assert opp.validate(out) == [] and "Privacy model review" in (tmp_path / "r.md").read_text()
     capsys.readouterr()
     assert main(["check", str(out), "--dest", "public", "token sk-abcdefghijklmnopqrstuvwxyz123"]) == 2
     assert json.loads(capsys.readouterr().out)["verdict"] == "block"

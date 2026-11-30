@@ -1,4 +1,4 @@
-"""Generate a Privet privacy model from sources.
+"""Generate a OPP privacy model from sources.
 
 For every column: evidence from its name (catalog name hints) and from its sampled values (value
 detectors), combined into a confidence. For long text columns and documents: topic classes from cue
@@ -9,7 +9,7 @@ import datetime as dt
 import re
 from collections import Counter
 
-import privet
+import opp
 
 from . import __version__
 from .detect import RuleDetector, detect, value_shape
@@ -60,7 +60,7 @@ def cue_regex(cue):
 
 class Classifier:
     def __init__(self, catalog=None, detectors=None):
-        self.catalog = catalog or privet.baseline()
+        self.catalog = catalog or opp.baseline()
         self.detectors = detectors if detectors is not None else [RuleDetector()]
         self.type_class = {}
         for cid, c in self.catalog.classes.items():
@@ -69,7 +69,7 @@ class Classifier:
         self.type_class.update(TYPE_CLASS)
         self.cues = {cid: [(q, cue_regex(q)) for q in c.get("hints", {}).get("cues", [])]
                      for cid, c in self.catalog.classes.items() if c["kind"] == "topic"}
-        # Detectors that also score topic classes (Privet Sense).
+        # Detectors that also score topic classes (OPP Model).
         self.topic_detectors = [d for d in self.detectors if hasattr(d, "topics")]
 
     # ---------------------------------------------------------------- columns
@@ -251,7 +251,7 @@ def generate(sources, name, organization, catalog=None, detectors=None, previous
                                  "topics": [_classification(*x) for x in sorted(found, key=lambda x: -x[1])]})
         out_sources.append({"id": src.id, "type": src.type, "locator": src.locator, "datasets": datasets})
     doc = {
-        "privet": privet.SPEC_VERSION, "name": name, "organization": organization,
+        "opp": opp.SPEC_VERSION, "name": name, "organization": organization,
         "catalog": {"name": cl.catalog.name, "version": cl.catalog.version},
         "sources": out_sources,
     }
@@ -260,7 +260,7 @@ def generate(sources, name, organization, catalog=None, detectors=None, previous
             doc[k] = prev[k]
     if identifiers:
         doc["identifiers"] = list(identifiers.values())
-    doc["provenance"] = {"generator": f"privet-kit {__version__}",
+    doc["provenance"] = {"generator": f"opp-engine {__version__}",
                          "generated_at": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")}
     if prev.get("provenance", {}).get("reviewed_by"):
         doc["provenance"]["reviewed_by"] = prev["provenance"]["reviewed_by"]

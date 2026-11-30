@@ -1,16 +1,16 @@
-"""Privet Sense detector: the open-weight model as a Privet Kit detector.
+"""OPP Model detector: the open-weight model as a OPP Engine detector.
 
-A Privet Sense release is a folder with `model.onnx`, `tokenizer.json` and `labels.json`. The model reads
+A OPP Model release is a folder with `model.onnx`, `tokenizer.json` and `labels.json`. The model reads
 `input_ids` and `attention_mask` and returns:
   logits          [batch, seq, labels]   BIO tags for private values (PERSON, ORG, ADDRESS, ...)
-  category_logits [batch, classes]       Privet topic classes (labels.json `categories`, e.g. special.health)
+  category_logits [batch, classes]       OPP topic classes (labels.json `categories`, e.g. special.health)
   text_vec        [batch, 256]           a text embedding; an organization's concepts are matched by cosine
 
 Long texts are read in windows of 512 tokens with 64 tokens of overlap, as in training. Needs the
-`sense` extra: onnxruntime, tokenizers, numpy.
+`model` extra: onnxruntime, tokenizers, numpy.
 
-  pip install "privet-kit[sense]"
-  privet-kit generate ... --sense ./privet-sense-v1
+  pip install "open-privacy-protocol-engine[model]"
+  opp-engine generate ... --opp-model ./opp-model-v1
 """
 import json
 import math
@@ -21,8 +21,8 @@ from .detect import Span
 MAX_LEN, OVERLAP = 512, 64
 
 
-class SenseDetector:
-    name = "privet-sense"
+class OppModelDetector:
+    name = "opp-model"
 
     def __init__(self, model_dir=None, threads=4, session=None, tokenizer=None, labels=None):
         if model_dir is not None:
@@ -130,7 +130,7 @@ class SenseDetector:
         return out
 
     def topics(self, text, threshold=0.5):
-        """[(Privet class, probability)] for topic classes at or above the threshold."""
+        """[(OPP class, probability)] for topic classes at or above the threshold."""
         if not text.strip():
             return []
         _, _, probs, _ = self._run(text)

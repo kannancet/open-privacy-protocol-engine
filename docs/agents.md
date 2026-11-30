@@ -1,16 +1,16 @@
 # Connecting agents
 
 The query engine answers one question before an agent shares data: *is this safe to send there, and
-nkimura in it is confidential?*
+what in it is confidential?*
 
 ## MCP
 
 ```json
 {
   "mcpServers": {
-    "privet": {
-      "command": "privet-kit",
-      "args": ["serve", "/path/to/acme.privet.yaml", "--mcp"]
+    "opp": {
+      "command": "opp-engine",
+      "args": ["serve", "/path/to/acme.opp.yaml", "--mcp"]
     }
   }
 }
@@ -31,7 +31,7 @@ send and tell the user why."*
 ## HTTP
 
 ```bash
-PRIVET_TOKEN=change-me privet-kit serve acme.privet.yaml --http 127.0.0.1:8765
+OPP_TOKEN=change-me opp-engine serve acme.opp.yaml --http 127.0.0.1:8765
 curl -s -H "Authorization: Bearer change-me" -H 'content-type: application/json' \
   -d '{"content": "Email jane@acme.example about CE-123456", "destination": "external_ai"}' \
   http://127.0.0.1:8765/v1/check

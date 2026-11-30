@@ -10,7 +10,7 @@ CHECK_DOC = ("Call this BEFORE sending, sharing, uploading or pasting data outsi
              "confidential and why, and safe_content to send instead. If the verdict is block or review, do not send.")
 
 
-def build(engine: Engine, name="privet"):
+def build(engine: Engine, name="opp"):
     try:                                   # MCP Python SDK 2.x
         from mcp.server.mcpserver import MCPServer as Server
     except ImportError:                    # 1.x

@@ -3,14 +3,14 @@ requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
 
 [project]
-name = "privet-kit"
+name = "open-privacy-protocol-engine"
 version = "0.1.0.dev0"
-description = "Generate Privet privacy models from any data source and serve them to agents over HTTP and MCP"
+description = "Generate OPP privacy models from any data source and serve them to agents over HTTP and MCP"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
 dependencies = [
-  "privet @ git+https://github.com/kannancet/privet.git",
+  "open-privacy-protocol @ git+https://github.com/kannancet/open-privacy-protocol.git",
   "pyyaml>=6.0",
   "sqlalchemy>=2.0",
 ]
@@ -20,17 +20,17 @@ server = ["fastapi>=0.110", "uvicorn>=0.29"]
 mcp = ["mcp>=1.2,<3"]
 documents = ["pypdf>=4", "python-docx>=1.1"]
 parquet = ["pyarrow>=15"]
-sense = ["onnxruntime>=1.18", "tokenizers>=0.19", "numpy>=1.26"]
+model = ["onnxruntime>=1.18", "tokenizers>=0.19", "numpy>=1.26"]
 postgres = ["psycopg[binary]>=3.1"]
 mysql = ["pymysql>=1.1"]
-all = ["privet-kit[server,mcp,documents,parquet,sense]"]
-test = ["pytest>=8", "httpx>=0.27", "privet-kit[server,mcp,documents,sense]"]
+all = ["open-privacy-protocol-engine[server,mcp,documents,parquet,model]"]
+test = ["pytest>=8", "httpx>=0.27", "open-privacy-protocol-engine[server,mcp,documents,model]"]
 
 [project.scripts]
-privet-kit = "privet_kit.cli:main"
+opp-engine = "opp_engine.cli:main"
 
 [tool.hatch.metadata]
 allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/privet_kit"]
+packages = ["src/opp_engine"]

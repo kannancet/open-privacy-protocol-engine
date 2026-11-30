@@ -193,7 +193,7 @@ def html_to_text(raw):
 
 def read_web(url, max_chars):
     import urllib.request
-    req = urllib.request.Request(url, headers={"User-Agent": "privet-kit"})
+    req = urllib.request.Request(url, headers={"User-Agent": "opp-engine"})
     with urllib.request.urlopen(req, timeout=30) as r:
         ctype = r.headers.get_content_charset() or "utf-8"
         body = r.read(max_chars * 4).decode(ctype, errors="replace")
