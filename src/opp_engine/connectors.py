@@ -4,6 +4,7 @@ Sampled values stay in memory for classification only; nothing here writes them 
 
   connect("postgresql://user@host/db")            any SQLAlchemy URL: PostgreSQL, MySQL, SQL Server,
                                                    Oracle, SQLite, Snowflake, BigQuery, ... (driver needed)
+  connect("mongodb://localhost:27017/crm")         MongoDB and Atlas (pymongo): collections, nested fields
   connect("exports/orders.csv")                    CSV, TSV, JSON, JSON Lines, Parquet (pyarrow)
   connect("handbook.pdf")                          text, Markdown, HTML, PDF (pypdf), Word (python-docx)
   connect("https://intranet/policies")             a web page
@@ -72,6 +73,9 @@ def connect(locator, sample=200, max_tables=500, max_doc_chars=2_000_000):
     scheme = urlsplit(loc).scheme
     if scheme in ("http", "https"):
         return Source(source_id(loc), "web", safe_locator(loc), [read_web(loc, max_doc_chars)])
+    if scheme in ("mongodb", "mongodb+srv"):
+        from .nosql import NOSQL_SCHEMES
+        return NOSQL_SCHEMES[scheme](loc, sample, max_tables)
     if "://" in loc and len(scheme) > 1:
         return read_database(loc, sample, max_tables)
     p = Path(loc)
