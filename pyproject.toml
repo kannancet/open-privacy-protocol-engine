@@ -5,12 +5,12 @@ build-backend = "hatchling.build"
 [project]
 name = "open-privacy-protocol-engine"
 dynamic = ["version"]
-description = "OPP Engine: generate Open Privacy Protocol privacy models from any data source and serve them to agents over HTTP and MCP"
+description = "OPP Engine, the reference engine of the privacy context layer for AI: generate Open Privacy Protocol privacy models from any data source and answer agents' checks with decisions over HTTP and MCP"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "The Open Privacy Protocol Authors" }]
-keywords = ["privacy", "pii", "pii-redaction", "data-classification", "llm", "ai-agents", "mcp", "confidential-ai", "gdpr", "open-privacy-protocol"]
+keywords = ["privacy", "privacy-context", "ai-privacy", "pii", "pii-redaction", "data-classification", "llm", "ai-agents", "mcp", "confidential-ai", "gdpr", "open-privacy-protocol"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",

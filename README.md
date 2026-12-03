@@ -9,9 +9,11 @@
 
 <h3 align="center">OPP Engine</h3>
 
+<p align="center"><b>The privacy context layer for AI</b></p>
+
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-5689F5?style=flat-square"></a>
-  <a href="https://github.com/kannancet/open-privacy-protocol"><img alt="OPP 0.1.0.dev0" src="https://img.shields.io/badge/OPP-0.1.0.dev0-8964F4?style=flat-square"></a>
+  <a href="https://github.com/kannancet/open-privacy-protocol"><img alt="OPP 0.2.0.dev0" src="https://img.shields.io/badge/OPP-0.2.0.dev0-8964F4?style=flat-square"></a>
   <img alt="MCP server" src="https://img.shields.io/badge/MCP-server-4C5FD7?style=flat-square">
   <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-0B1025?style=flat-square&logo=python&logoColor=white">
   <img alt="Docker" src="https://img.shields.io/badge/docker-ready-0B1025?style=flat-square&logo=docker&logoColor=white">
