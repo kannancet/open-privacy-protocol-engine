@@ -34,7 +34,8 @@
 
 ---
 
-**OPP Engine** is the reference toolkit of the [Open Privacy Protocol](https://github.com/kannancet/open-privacy-protocol).
+**OPP Engine** is the reference toolkit of the [Open Privacy Protocol](https://github.com/kannancet/open-privacy-protocol),
+the privacy context layer for AI.
 It connects to an organization's databases, files, documents and web pages, writes a draft
 **privacy model** describing what in them is private or confidential, and serves that model to
 agents so they can check content *before* they share it. Since OPP 0.2 a check also knows *how* the
