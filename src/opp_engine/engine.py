@@ -3,8 +3,16 @@
 It applies a privacy model (opp spec section 5) to text or records and returns a verdict, every
 finding with its class, sensitivity, action and reason, and a version of the content that is safe to
 send (None when the verdict is block or review). Findings carry offsets or field names, never the
-values themselves."""
+values themselves.
+
+Since OPP 0.2 the destination can be an entry of a destination registry, reached through a named mode
+(plaintext, tee, fhe, mpc, local), and the request can carry a purpose. The engine resolves both itself:
+a caller cannot describe a mode or grant itself a purpose. Every answer carries a decision (spec 5.3)."""
+import datetime
+import hashlib
+import json
 import re
+import uuid
 from collections import defaultdict
 
 import opp
@@ -13,9 +21,29 @@ from .detect import RuleDetector, detect
 from .generate import Classifier, cue_regex
 
 
+STAGES = ("input", "output", "tool_call")
+
+
+def digest(obj):
+    """sha256 of a JSON-serializable object in a canonical form."""
+    raw = json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+    return "sha256:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 class Engine:
-    def __init__(self, model, detectors=None):
+    def __init__(self, model, detectors=None, destinations=None, purposes=(), decision_ttl=300, decision_log=None):
+        """`destinations`: a destination registry (opp.Destinations, a path or a dict). `purposes`: the purposes
+        callers of this engine are authorised for. `decision_log`: a file that gets one line per decision."""
         self.model = model if isinstance(model, opp.Model) else opp.Model(model)
+        self.registry = (destinations if isinstance(destinations, opp.Destinations) or destinations is None
+                         else opp.Destinations(destinations))
+        unknown = sorted(set(purposes) - set(self.model.purposes))
+        if unknown:
+            raise ValueError(f"purposes not declared in the privacy model: {unknown}")
+        self.authorised = set(purposes)
+        self.decision_ttl, self.decision_log = decision_ttl, decision_log
+        self.model_digest = digest(self.model.doc)
+        self.registry_digest = digest(self.registry.doc) if self.registry else None
         custom = {st["class"]: {k: st[k] for k in ("name_hints", "cues") if st.get(k)}
                   for st in self.model.doc.get("classifications", [])}
         self.cl = Classifier(self.model.catalog, detectors if detectors is not None else [RuleDetector()], custom)
@@ -29,27 +57,92 @@ class Engine:
             self.fields[f["name"].split(".")[-1].lower()].append((d["name"], f))
 
     # ---------------------------------------------------------------- public API
-    def check(self, content, destination="external_ai", dataset=None):
+    def resolve(self, destination, mode=None):
+        """(category, registry entry or None, mode) for a category or a registry id. Raises ValueError."""
+        if self.registry:
+            return self.registry.resolve(destination, mode)
         if destination not in opp.DESTINATIONS:
-            raise ValueError(f"destination must be one of {opp.DESTINATIONS}")
+            raise ValueError(f"destination must be one of {opp.DESTINATIONS} (no destination registry is loaded)")
+        if mode not in (None, "plaintext"):
+            raise ValueError(f"mode '{mode}' needs a destination registry")
+        return destination, None, opp.PLAINTEXT_MODE
+
+    def check(self, content, destination="external_ai", dataset=None, mode=None, purpose=None, stage="input",
+              obligations_supported=False, today=None):
+        category, entry, mode_d = self.resolve(destination, mode)
+        if purpose is not None and purpose not in self.model.purposes:
+            raise ValueError(f"unknown purpose {purpose}; the privacy model declares {sorted(self.model.purposes)}")
+        if stage not in STAGES:
+            raise ValueError(f"stage must be one of {STAGES}")
+        now = datetime.datetime.now(datetime.timezone.utc)
+        today = today or now.date().isoformat()
+        granted = purpose if purpose in self.authorised else None      # a stated purpose is not an authorisation
+        q = {"category": category, "mode": mode_d, "purpose": granted, "today": today, "obligations": [], "rules": []}
         if isinstance(content, str):
-            findings, safe = self._text(content, destination)
+            findings, safe = self._text(content, q)
         elif isinstance(content, dict):
-            findings, safe = self._records([content], destination, dataset)
+            findings, safe = self._records([content], q, dataset)
             safe = safe[0] if safe else safe
         elif isinstance(content, list) and all(isinstance(r, dict) for r in content):
-            findings, safe = self._records(content, destination, dataset)
+            findings, safe = self._records(content, q, dataset)
         else:
             raise ValueError("content must be text, a record (object) or a list of records")
         verdict = opp.strictest_action([f["action"] for f in findings])
+        obligations = [o for o in opp.OBLIGATIONS if o in q["obligations"]]
+        held = bool(obligations) and not obligations_supported and verdict not in ("review", "block")
+        if held:                          # spec 5.3: never hand a conditional allow to a caller that ignores conditions
+            verdict = "review"
+        where = entry["id"] if entry else category
+        summary = self._summary(verdict, findings, where)
+        if held:
+            summary = (f"Allowed to {where} only with obligations ({', '.join(obligations)}); this caller did not "
+                       "declare that it handles obligations, so a person must review.")
+        dest = {"category": category, "mechanism": mode_d["mechanism"],
+                "assurance": opp.effective_assurance(mode_d, today)}
+        if entry:
+            dest.update(id=entry["id"], mode=mode_d["id"])
+        decision = {
+            "id": str(uuid.uuid4()), "opp": opp.SPEC_VERSION,
+            "at": now.isoformat(timespec="seconds"),
+            "expires": (now + datetime.timedelta(seconds=self.decision_ttl)).isoformat(timespec="seconds"),
+            "stage": stage, "destination": dest,
+            "model": {"name": self.model.doc["name"], "digest": self.model_digest},
+            "content_digest": digest(content),
+            "rules": sorted(set(q["rules"])), "obligations": obligations,
+            "evidence": [e["ref"] for e in mode_d.get("evidence", []) if e.get("expires", "9999-12-31") >= today],
+            "detectors": [self._describe(d) for d in self.cl.detectors],
+        }
+        if purpose is not None:
+            decision["purpose"] = {"id": purpose, "status": "authorised" if granted else "asserted"}
+        if self.registry:
+            decision["registry"] = {"name": self.registry.name, "digest": self.registry_digest}
+        self._log(decision, verdict, findings)
         return {
             "verdict": verdict,
-            "destination": destination,
-            "summary": self._summary(verdict, findings, destination),
+            "destination": category,
+            "summary": summary,
             "findings": findings,
             "safe_content": None if verdict in ("block", "review") else safe,
             "model": self.model.doc["name"],
+            "decision": decision,
         }
+
+    @staticmethod
+    def _describe(detector):
+        """What a detector is and what it covers, for the decision. A detector may implement describe()."""
+        d = detector.describe() if hasattr(detector, "describe") else {}
+        return {"id": getattr(detector, "name", type(detector).__name__), **d}
+
+    def _log(self, decision, verdict, findings):
+        """One line per decision: metadata and counts only, never content, values or offsets."""
+        if not self.decision_log:
+            return
+        counts = defaultdict(int)
+        for f in findings:
+            counts[f"{f['class']}:{f['action']}"] += 1
+        line = json.dumps({**decision, "verdict": verdict, "findings": dict(sorted(counts.items()))}, ensure_ascii=False)
+        with open(self.decision_log, "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
 
     def explain(self, query):
         """What the model says about a class, concept, field, identifier or term."""
@@ -93,12 +186,19 @@ class Engine:
         return rows
 
     # ---------------------------------------------------------------- internals
-    def _finding(self, cid, destination, source, reason, **where):
-        s, h = self.model.profile(cid)
+    def _finding(self, cid, q, source, reason, sensitivity=None, handling=None, **where):
+        """One finding. `sensitivity` and `handling` are the entry's own overrides (spec section 5, step 2)."""
+        s, _ = self.model.profile(cid)
         names = [where["dataset"]] if where.get("dataset") else []
-        return {"class": cid, "label": self.model.label(cid), "sensitivity": s,
-                "action": self.model.action(cid, destination, target_names=names),
-                "source": source, "reason": reason, **where}
+        d = self.model.decide(cid, q["category"], mode=q["mode"], purpose=q["purpose"], sensitivity=sensitivity,
+                              handling=handling, target_names=names, today=q["today"])
+        q["rules"].append(d["rule"])
+        q["obligations"] += d["obligations"]
+        out = {"class": cid, "label": self.model.label(cid), "sensitivity": sensitivity or s, "action": d["action"],
+               "rule": d["rule"], "source": source, "reason": reason, **where}
+        if d["unmet"]:
+            out["unmet"] = True
+        return out
 
     def _text_findings(self, text, destination):
         m, out = self.model, []
@@ -118,6 +218,15 @@ class Engine:
                 out.append(self._finding(t["class"], destination, "term", f"names '{t['term']}'", start=mt.start(), end=mt.end()))
         for cid, conf, ev in self.cl.topics(text):
             out.append(self._finding(cid, destination, "topic", ev[0]["detail"]))
+        found = {f["class"] for f in out}
+        for d in self.cl.detectors:                 # a detector that is unsure asks for a person, it does not stay silent
+            for cid, p in (d.uncertain(text) if hasattr(d, "uncertain") else []):
+                if cid in found or not self.model.known(cid):
+                    continue
+                f = self._finding(cid, destination, d.name, f"{d.name} is unsure ({p:.2f})")
+                if f["action"] != "allow":
+                    f["action"] = "review"
+                    out.append(f)
         opp_model = next((d for d in self.cl.detectors if hasattr(d, "concept_probability")), None)
         for cid, rxs in self.concept_cues.items():
             hit = sorted({q for q, rx in rxs if rx.search(text)})
@@ -171,6 +280,7 @@ class Engine:
                 for d, f in matches[:1]:
                     for c in f.get("classes", []):
                         field_f.append(self._finding(c["class"], destination, "field", f"field {d}.{f['name']}",
+                                                     sensitivity=f.get("sensitivity"), handling=f.get("handling"),
                                                      row=n, field=k, dataset=d))
                 if isinstance(v, str):
                     inner = self._text_findings(v, destination)

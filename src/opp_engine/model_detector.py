@@ -6,6 +6,11 @@ A OPP Model release is a folder with `model.onnx`, `tokenizer.json` and `labels.
   category_logits [batch, classes]       OPP topic classes (labels.json `categories`, e.g. special.health)
   text_vec        [batch, 256]           a text embedding; an organization's concepts are matched by cosine
 
+A release may also carry `manifest.json` (written by the model repository's 86_write_manifest.py): the
+model's version and file digest, the classes and languages it covers with the measured accuracy, and an
+`abstain` band. The engine cites the manifest in every decision, and turns a topic probability inside the
+abstain band into a `review` instead of a silent miss.
+
 Long texts are read in windows of 512 tokens with 64 tokens of overlap, as in training. Needs the
 `model` extra: onnxruntime, tokenizers, numpy.
 
@@ -24,10 +29,12 @@ MAX_LEN, OVERLAP = 512, 64
 class OppModelDetector:
     name = "opp-model"
 
-    def __init__(self, model_dir=None, threads=4, session=None, tokenizer=None, labels=None):
+    def __init__(self, model_dir=None, threads=4, session=None, tokenizer=None, labels=None, manifest=None):
         if model_dir is not None:
             d = Path(model_dir)
             labels = labels or json.loads((d / "labels.json").read_text())
+            if manifest is None and (d / "manifest.json").exists():
+                manifest = json.loads((d / "manifest.json").read_text())
             if tokenizer is None:
                 from tokenizers import Tokenizer
                 tokenizer = Tokenizer.from_file(str(d / "tokenizer.json"))
@@ -40,6 +47,10 @@ class OppModelDetector:
         if session is None or tokenizer is None or labels is None:
             raise ValueError("give a model folder, or a session, a tokenizer and labels")
         self.session, self.tok, self.labels = session, tokenizer, labels
+        self.manifest = manifest or {}
+        band = self.manifest.get("abstain") or {}
+        # Topic probabilities in [low, high) are "unsure": too weak to assert, too strong to ignore.
+        self.abstain = (float(band["low"]), float(band["high"])) if "low" in band and "high" in band else None
         self.tok.no_truncation()
         self.tok.no_padding()
         e = self.tok.encode("", add_special_tokens=True).ids
@@ -129,12 +140,41 @@ class OppModelDetector:
                 out.append(Span(typ, s, e, round(sum(ps) / len(ps), 4), self.name))
         return out
 
-    def topics(self, text, threshold=0.5):
-        """[(OPP class, probability)] for topic classes at or above the threshold."""
+    def topics(self, text, threshold=None):
+        """[(OPP class, probability)] for topic classes at or above the threshold (the abstain band's upper
+        edge when the release has one, else 0.5)."""
         if not text.strip():
             return []
+        if threshold is None:
+            threshold = self.abstain[1] if self.abstain else 0.5
         _, _, probs, _ = self._run(text)
         return [(c, round(float(p), 4)) for c, p in zip(self.categories, probs) if p >= threshold]
+
+    def uncertain(self, text):
+        """[(OPP class, probability)] for topic classes the model is unsure about. Empty without an abstain band."""
+        if not self.abstain or not text.strip():
+            return []
+        low, high = self.abstain
+        _, _, probs, _ = self._run(text)
+        return [(c, round(float(p), 4)) for c, p in zip(self.categories, probs) if low <= p < high]
+
+    def text_level(self, text):
+        """What the text contains, without offsets: {"types": {TYPE: probability}, "topics": {class: probability}}.
+        Routing between destinations needs this answer; span boundaries are only needed to redact."""
+        types = {}
+        for sp in self.find(text):
+            types[sp.type] = max(types.get(sp.type, 0.0), float(sp.score))
+        _, _, probs, _ = self._run(text) if text.strip() else (None, None, [], None)
+        return {"types": types, "topics": {c: round(float(p), 4) for c, p in zip(self.categories, probs)}}
+
+    def describe(self):
+        """What this release is and covers, for the decision record (spec 5.3)."""
+        m, types = self.manifest, sorted({v.split("-", 1)[1] for v in self.id2label.values() if "-" in v})
+        out = {"covers": m.get("covers") or types + self.categories}
+        for k in ("version", "digest", "languages", "human_reviewed"):
+            if k in m:
+                out[k] = m[k]
+        return out
 
     def embed(self, text):
         _, _, _, vecs = self._run(text)

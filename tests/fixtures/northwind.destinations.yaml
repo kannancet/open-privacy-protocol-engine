@@ -1,0 +1,51 @@
+# A fictional coaching company's destination registry: the AI services it actually uses and how each
+# one processes content. It goes with examples/northwind-coaching.opp.yaml. Written by hand.
+opp: "0.2.0.dev0"
+name: northwind-destinations
+description: Services behind the destination categories, with the evidence for each capability claim.
+destinations:
+  - id: hosted-llm
+    label: Hosted LLM API
+    category: external_ai
+    endpoints: ["api.llm.example"]
+    modes:
+      - id: api
+        mechanism: plaintext
+        plaintext_access: provider
+        key_custody: provider
+        retention: transient
+        assurance: asserted
+      - id: confidential
+        mechanism: tee
+        plaintext_access: enclave
+        key_custody: provider
+        retention: none
+        region: eu
+        assurance: verified
+        evidence:
+          - {kind: attestation, ref: "attestation-policy-2026-11", issued: "2026-11-01", expires: "2027-05-01", verifier: static}
+          - {kind: contract, ref: "DPA-2026-014"}
+  - id: encrypted-inference
+    label: Encrypted inference pilot (FHE)
+    category: external_ai
+    modes:
+      - id: fhe
+        mechanism: fhe
+        plaintext_access: none
+        key_custody: client
+        retention: none
+        assurance: approved
+        evidence:
+          - {kind: admin_approval, ref: "SEC-2231", issued: "2026-12-01", expires: "2027-03-01"}
+  - id: office-llm
+    label: Model on the office server
+    category: internal
+    modes:
+      - id: local
+        mechanism: local
+        plaintext_access: provider
+        key_custody: client
+        retention: transient
+        assurance: approved
+        evidence:
+          - {kind: admin_approval, ref: "IT-0457"}

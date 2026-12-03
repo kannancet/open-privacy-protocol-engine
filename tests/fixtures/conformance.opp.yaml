@@ -1,0 +1,61 @@
+# Conformance model for OPP 0.2: conditional sharing rules. Fictional.
+opp: "0.2.0.dev0"
+name: conformance
+organization: Conformance Clinic
+catalog: {name: baseline, version: "0.1.0"}
+sources: []
+
+purposes:
+  - {id: medical_analysis, label: Clinical analysis of patient records}
+  - {id: summarisation, label: Summarising documents}
+
+concepts:
+  - id: org.patient_notes
+    label: Patient notes
+    description: Free-text notes a clinician writes about a named patient.
+    extends: special.health
+    status: certified
+
+rules:
+  overrides:
+    - id: health-private-compute
+      target: special.health
+      destination: external_ai
+      purpose: medical_analysis
+      requires:
+        any_of:
+          - {mechanism: fhe, key_custody: client, plaintext_access: none}
+          - {mechanism: tee, assurance: verified, regions: [eu]}
+      action: allow
+      obligations: [enforce_mode, no_plaintext_fallback, check_output, record_decision]
+      reason: Approved by the data protection officer for clinical analysis on protected compute.
+    - id: genetic-fhe
+      target: special.genetic
+      destination: external_ai
+      requires: {mechanism: fhe}
+      action: allow
+    - id: genetic-never
+      target: special.genetic
+      destination: external_ai
+      action: block
+      reason: Genetic data never leaves the organization.
+    - id: email-enclave
+      target: personal.email
+      destination: external_ai
+      requires: {mechanism: tee}
+      action: allow
+      on_unmet: fall_through
+    - target: confidential.revenue
+      destination: partner
+      action: allow
+      reason: The auditors receive revenue figures under contract.
+    - id: biometric-review
+      target: special.biometric
+      destination: external_ai
+      requires: {mechanism: fhe}
+      action: allow
+      on_unmet: review
+    - id: biometric-never
+      target: special.biometric
+      destination: external_ai
+      action: block

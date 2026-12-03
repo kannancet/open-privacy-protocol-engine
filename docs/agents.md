@@ -20,13 +20,20 @@ Tools:
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `check` | `content` (text, a record or a list of records), `destination` (`internal`, `partner`, `external_ai`, `public`), optional `dataset` | `verdict`, `summary`, `findings` (class, sensitivity, action, reason, offsets or field), `safe_content` |
+| `check` | `content` (text, a record or a list of records), `destination` (`internal`, `partner`, `external_ai`, `public`, or an id listed by `list_destinations`), optional `dataset`, `mode`, `purpose`, `stage` (`input`, `output`, `tool_call`), `obligations_supported` | `verdict`, `summary`, `findings` (class, sensitivity, action, rule, reason, offsets or field), `safe_content`, `decision` (id, expiry, destination and mode, purpose, obligations, digests) |
+| `list_destinations` | none | the registered services, their modes (`plaintext`, `tee`, `fhe`, `mpc`, `local`) and the assurance of each |
 | `explain` | `query`: a field, table, identifier value, term, class or concept | what the model records about it, with the action for each destination |
 | `list_classes` | optional `group` | the classes and concepts the organization tracks |
 
 Tell the agent in its system prompt: *"Before sending data outside the system it came from, call
 `check`. Send `safe_content` instead of the original. If the verdict is `block` or `review`, do not
-send and tell the user why."*
+send and tell the user why. If `decision.obligations` is not empty, fulfil each one or do not send.
+Before you pass an answer or a tool result on to anyone else, call `check` on it with the destination
+it is going to."*
+
+An agent can skip the call, and injected text can tell it to. Treat MCP checking as guidance for a
+cooperative agent. Where the rule has to hold, put the check in the path the content takes: a gateway or
+the application code that sends the request.
 
 ## HTTP
 

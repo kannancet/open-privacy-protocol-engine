@@ -1,0 +1,45 @@
+# Conformance destination registry for OPP 0.2. Fictional services.
+opp: "0.2.0.dev0"
+name: conformance-destinations
+destinations:
+  - id: vendor-x
+    label: Vendor X hosted models
+    category: external_ai
+    endpoints: ["api.vendor-x.example", "*.inference.vendor-x.example"]
+    modes:
+      - id: api
+        mechanism: plaintext
+        plaintext_access: provider
+        key_custody: provider
+        retention: retained
+        assurance: asserted
+      - id: enclave
+        mechanism: tee
+        plaintext_access: enclave
+        key_custody: provider
+        retention: none
+        region: eu
+        assurance: verified
+        evidence:
+          - {kind: attestation, ref: "attestation-policy-7", issued: "2026-06-30", expires: "2027-06-30", verifier: static}
+  - id: vendor-y-fhe
+    category: external_ai
+    modes:
+      - id: fhe
+        mechanism: fhe
+        plaintext_access: none
+        key_custody: client
+        retention: none
+        assurance: approved
+        evidence:
+          - {kind: admin_approval, ref: "SEC-1234", issued: "2026-11-01", expires: "2027-01-31"}
+  - id: vendor-z
+    category: external_ai
+    modes:
+      - id: enclave
+        mechanism: tee
+        plaintext_access: enclave
+        key_custody: provider
+        retention: none
+        region: eu
+        assurance: asserted

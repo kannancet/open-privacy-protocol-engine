@@ -37,7 +37,9 @@
 **OPP Engine** is the reference toolkit of the [Open Privacy Protocol](https://github.com/kannancet/open-privacy-protocol).
 It connects to an organization's databases, files, documents and web pages, writes a draft
 **privacy model** describing what in them is private or confidential, and serves that model to
-agents so they can check content *before* they share it.
+agents so they can check content *before* they share it. Since OPP 0.2 a check also knows *how* the
+destination will process the content (an ordinary API, a confidential enclave, encrypted inference, a
+local model), and answers with a decision that names the obligations the sender must fulfil.
 
 ```
  databases, files,       opp-engine generate       acme.opp.yaml       opp-engine serve       agents
@@ -99,6 +101,47 @@ See [docs/agents.md](docs/agents.md) for the REST API and tool reference.
 docker build -t opp-engine .
 docker run --rm -p 8765:8765 -v "$PWD/acme.opp.yaml:/model.opp.yaml" -e OPP_TOKEN=change-me opp-engine
 ```
+
+## Protection-aware checks (OPP 0.2)
+
+Give the engine a destination registry and it resolves the service and its mode itself. A caller names a
+registry id and a mode; it cannot describe a mode or grant itself a purpose.
+
+```bash
+opp-engine serve acme.opp.yaml --http 127.0.0.1:8765 \
+    --destinations acme.destinations.yaml --allow-purpose medical_analysis --decision-log decisions.jsonl
+```
+
+```bash
+curl -s localhost:8765/v1/check -H "Authorization: Bearer $OPP_TOKEN" -H "Content-Type: application/json" -d '{
+  "content": "Summarise the oncology file.", "destination": "hosted-llm", "mode": "confidential",
+  "purpose": "medical_analysis", "obligations_supported": true}'
+```
+
+The answer keeps `verdict`, `findings` and `safe_content`, and adds `decision`: an id and expiry, the
+destination, mode, mechanism and assurance that were used, whether the purpose was authorised, digests of
+the privacy model, the registry and the checked content, the rules that applied, the `obligations`, and
+the detectors that looked at the content.
+
+- **Obligations are part of the answer.** `allow` with `enforce_mode` means "only through this mode". A
+  caller that does not send `obligations_supported: true` gets `review` instead of a conditional `allow`.
+- **Check the output too.** An answer that came back over an encrypted route is plaintext again. Check it
+  against where it goes next (`"stage": "output"`, or `"tool_call"` for an agent's next call).
+- **Evidence expires.** A mode whose approval or attestation has expired no longer satisfies a rule.
+- **The decision log holds no content.** One JSON line per decision with counts per class, no values and
+  no offsets.
+
+The engine decides. Something else has to enforce: a gateway, a proxy or the application that sends the
+content. A check that an agent may skip is advice.
+
+### Security defaults
+
+- `serve --http` refuses a non-loopback address without a bearer token (`OPP_TOKEN`) unless `--insecure`.
+- `serve --mcp streamable-http|sse` has no caller authentication; it needs `--insecure` and belongs behind
+  an authenticating proxy. `--mcp` (stdio) is unaffected.
+- The HTTP access log is off, and `POST /v1/explain` keeps the value you ask about out of the URL.
+- A purpose is authorised per engine instance (`--allow-purpose`). Per-caller identities are not
+  implemented yet; run one instance per trust domain.
 
 ## Documentation
 

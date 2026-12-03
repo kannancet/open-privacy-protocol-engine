@@ -6,6 +6,8 @@
   opp-engine explain acme.opp.yaml coachee_id
   opp-engine serve acme.opp.yaml --http 127.0.0.1:8765      # REST API
   opp-engine serve acme.opp.yaml --mcp                       # MCP over stdio
+  opp-engine serve acme.opp.yaml --http 127.0.0.1:8765 --destinations acme.destinations.yaml \\
+      --allow-purpose medical_analysis --decision-log decisions.jsonl
 """
 import argparse
 import json
@@ -52,7 +54,9 @@ def main(argv=None):
     c = sub.add_parser("check", help="check content before sharing it")
     c.add_argument("model")
     c.add_argument("content", help="text, JSON record(s), or - for stdin")
-    c.add_argument("--dest", default="external_ai", choices=opp.DESTINATIONS)
+    c.add_argument("--dest", default="external_ai", help="a category (internal, partner, external_ai, public) or a registry id")
+    c.add_argument("--mode", default=None, help="the mode of a registry destination, e.g. confidential")
+    c.add_argument("--purpose", default=None)
     c.add_argument("--dataset", default=None)
     e = sub.add_parser("explain", help="what the model says about a field, identifier, term or class")
     e.add_argument("model")
@@ -62,6 +66,13 @@ def main(argv=None):
     s.add_argument("--http", default=None, metavar="HOST:PORT", help="REST API, e.g. 127.0.0.1:8765")
     s.add_argument("--mcp", nargs="?", const="stdio", choices=["stdio", "streamable-http", "sse"], default=None)
     s.add_argument("--token-env", default="OPP_TOKEN", help="env var holding a bearer token for the REST API")
+    s.add_argument("--insecure", action="store_true",
+                   help="serve on a network address without authentication (HTTP without a token, or MCP over a network transport)")
+    s.add_argument("--decision-log", default=None, help="append one JSON line per decision (no content or values)")
+    for p in (c, s):
+        p.add_argument("--destinations", default=None, help="destination registry (.destinations.yaml)")
+        p.add_argument("--allow-purpose", action="append", default=[], metavar="PURPOSE",
+                       help="a purpose callers of this engine are authorised for (repeatable)")
     for p in (g, c, e, s):
         p.add_argument("--opp-model", default=None, help="OPP Model release folder (model.onnx, tokenizer.json, labels.json)")
     a = ap.parse_args(argv)
@@ -101,14 +112,21 @@ def main(argv=None):
         sys.stdout.write(report(opp.read(a.model)))
         return 0
     from .engine import Engine
-    eng = Engine(_load(a.model), detectors=_detectors(a))
+    try:
+        eng = Engine(_load(a.model), detectors=_detectors(a), destinations=getattr(a, "destinations", None),
+                     purposes=getattr(a, "allow_purpose", ()), decision_log=getattr(a, "decision_log", None))
+    except ValueError as e:
+        raise SystemExit(str(e))
     if a.cmd == "check":
         raw = sys.stdin.read() if a.content == "-" else a.content
         try:
             content = json.loads(raw) if raw.lstrip()[:1] in "[{" else raw
         except json.JSONDecodeError:
             content = raw
-        res = eng.check(content, a.dest, a.dataset)
+        try:
+            res = eng.check(content, a.dest, a.dataset, mode=a.mode, purpose=a.purpose, obligations_supported=True)
+        except ValueError as e:
+            raise SystemExit(str(e))
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0 if res["verdict"] != "block" else 2
     if a.cmd == "explain":
@@ -119,12 +137,20 @@ def main(argv=None):
             raise SystemExit("give exactly one of --http HOST:PORT or --mcp")
         if a.mcp:
             from .mcp_server import build
+            if a.mcp != "stdio" and not a.insecure:
+                raise SystemExit(f"MCP over {a.mcp} has no caller authentication in this engine. Put it behind an "
+                                 "authenticating proxy on a private network and pass --insecure, or use --mcp stdio.")
             build(eng).run(transport=a.mcp)
             return 0
         import uvicorn
         from .server import create_app
         host, _, port = a.http.rpartition(":")
-        uvicorn.run(create_app(eng, os.environ.get(a.token_env)), host=host or "127.0.0.1", port=int(port))
+        host, token = host or "127.0.0.1", os.environ.get(a.token_env)
+        if not token and not a.insecure and host not in ("127.0.0.1", "localhost", "::1", "[::1]"):
+            raise SystemExit(f"refusing to serve on {host} without a bearer token: set {a.token_env}, bind to "
+                             "127.0.0.1, or pass --insecure")
+        # No access log: request lines can carry values (GET /v1/explain?q=...).
+        uvicorn.run(create_app(eng, token), host=host, port=int(port), access_log=False)
         return 0
 
 

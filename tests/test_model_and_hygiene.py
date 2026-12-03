@@ -83,3 +83,27 @@ def test_hygiene_removes_fragments_and_bad_patterns():
     assert ("session with", "starts/ends with a stopword (fragment)") in reasons and ("coachmatch ai", "duplicate") in reasons
     assert any(r["value"] == "nulls" for r in removed)
     assert "do not share" in clean["concepts"][0]["cues"] and opp.validate(clean) == []
+
+
+def test_unsure_topics_become_review_and_the_manifest_is_cited():
+    class Unsure(StubSession):
+        def run(self, names, feeds):
+            out = dict(zip(names, super().run(names, feeds)))
+            if 7 in feeds["input_ids"][0]:
+                out["category_logits"] = np.array([[-6.0, -0.5]], np.float32)       # p = 0.38: inside the band
+            return [out[n] for n in names]
+    manifest = {"version": "1.0.0", "digest": "sha256:abc", "languages": ["en"], "human_reviewed": False,
+                "abstain": {"low": 0.2, "high": 0.6}}
+    det = OppModelDetector(session=Unsure(), tokenizer=tokenizer(), labels=LABELS, manifest=manifest)
+    text = "Mara Lindqvist has chemotherapy today"
+    assert det.topics(text) == [] and det.uncertain(text) == [("special.health", pytest.approx(0.378, abs=1e-3))]
+    assert set(det.text_level(text)["types"]) == {"PERSON"} and "special.health" in det.text_level(text)["topics"]
+    m = opp.Model(str(__import__("pathlib").Path(__file__).parent / "fixtures" / "northwind-coaching.opp.yaml"))
+    eng = Engine(m, detectors=[RuleDetector(), det])
+    eng.cl.topics = lambda *a, **k: []          # no cue-word hit: the model's unsure answer is all there is
+    r = eng.check(text, "external_ai")
+    f = next(f for f in r["findings"] if f["class"] == "special.health")
+    assert f["action"] == "review" and "unsure" in f["reason"] and r["verdict"] in ("review", "block")
+    assert Engine(m, detectors=[RuleDetector(), det]).check(text, "internal")["verdict"] != "review"   # allowed anyway
+    card = next(d for d in r["decision"]["detectors"] if d["id"] == "opp-model")
+    assert card["version"] == "1.0.0" and card["digest"] == "sha256:abc" and card["human_reviewed"] is False

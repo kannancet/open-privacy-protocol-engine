@@ -89,6 +89,9 @@ class RuleDetector:
     """Checksummed and fixed-shape values. Overlaps resolve to the earlier, longer, more specific match."""
     name = "rules"
 
+    def describe(self):
+        return {"covers": sorted({kind for kind, _ in PATTERNS})}
+
     def find(self, text):
         found = []
         for kind, rx in PATTERNS:
