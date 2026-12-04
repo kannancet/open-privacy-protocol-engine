@@ -23,3 +23,5 @@ jobs:
       - run: pip install "open-privacy-protocol @ git+https://github.com/kannancet/opp-python@main"
       - run: pip install -e ".[test]"
       - run: pytest -q
+        env:
+          OPP_MODEL: "off"  # tests use a stub model; model_hub is tested against a local server

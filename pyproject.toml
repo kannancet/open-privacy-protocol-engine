@@ -22,6 +22,10 @@ dependencies = [
   "open-privacy-protocol>=0.2.0a1",
   "pyyaml>=6.0",
   "sqlalchemy>=2.0",
+  # OPP Model runtime: the model itself comes from Hugging Face on first use (opp-engine model pull).
+  "onnxruntime>=1.18",
+  "tokenizers>=0.19",
+  "numpy>=1.26",
 ]
 
 [project.optional-dependencies]
@@ -29,7 +33,8 @@ server = ["fastapi>=0.110", "uvicorn>=0.29"]
 mcp = ["mcp>=1.2,<3"]
 documents = ["pypdf>=4", "python-docx>=1.1"]
 parquet = ["pyarrow>=15"]
-model = ["onnxruntime>=1.18", "tokenizers>=0.19", "numpy>=1.26"]
+# Kept for old install lines: the model runtime is now a core dependency.
+model = []
 postgres = ["psycopg[binary]>=3.1"]
 mongodb = ["pymongo>=4.6"]
 mysql = ["pymysql>=1.1"]

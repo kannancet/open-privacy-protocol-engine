@@ -26,14 +26,27 @@ def _load(p):
     return opp.Model(p)
 
 
-def _detectors(a):
-    """Rules, plus OPP Model when --opp-model or OPP_MODEL points at a release folder."""
+def _detectors(a, auto=False):
+    """Rules, plus OPP Model.
+
+    `generate` uses the model by default (auto): the pinned release from Hugging Face, downloaded
+    on first use. Other commands use it when --opp-model or OPP_MODEL asks for it ("auto" for the
+    Hugging Face release, or a release folder). --no-opp-model or OPP_MODEL=off turns it off.
+    """
     from .detect import RuleDetector
-    path = getattr(a, "opp_model", None) or os.environ.get("OPP_MODEL")
+    from .model_hub import resolve
+    if getattr(a, "no_opp_model", False):
+        return [RuleDetector()]
+    path = resolve(getattr(a, "opp_model", None), auto=auto)
     if not path:
         return [RuleDetector()]
-    from .model_detector import OppModelDetector
-    return [RuleDetector(), OppModelDetector(path)]
+    try:
+        from .model_detector import OppModelDetector
+        det = OppModelDetector(path)
+    except ImportError as e:
+        raise SystemExit(f"OPP Model needs onnxruntime, tokenizers and numpy ({e}); reinstall open-privacy-protocol-engine")
+    print(f"using OPP Model ({path})", file=sys.stderr)
+    return [RuleDetector(), det]
 
 
 def main(argv=None):
@@ -74,9 +87,29 @@ def main(argv=None):
         p.add_argument("--allow-purpose", action="append", default=[], metavar="PURPOSE",
                        help="a purpose callers of this engine are authorised for (repeatable)")
     for p in (g, c, e, s):
-        p.add_argument("--opp-model", default=None, help="OPP Model release folder (model.onnx, tokenizer.json, labels.json)")
+        p.add_argument("--opp-model", default=None, metavar="FOLDER|auto|off",
+                       help="OPP Model: a release folder, auto (the Hugging Face release, cached) or off. "
+                            "generate uses auto by default")
+        p.add_argument("--no-opp-model", action="store_true", help="rule detectors only")
+    m = sub.add_parser("model", help="OPP Model from Hugging Face: pull it ahead of time, or show what is installed")
+    msub = m.add_subparsers(dest="model_cmd", required=True)
+    mp = msub.add_parser("pull", help="download and verify the model into the cache")
+    mp.add_argument("--revision", default=None, help="a release tag on Hugging Face (default: the pinned one)")
+    mp.add_argument("--force", action="store_true", help="download again")
+    mi = msub.add_parser("info", help="the model version, cache folder and acceptance results")
+    mi.add_argument("--revision", default=None)
     a = ap.parse_args(argv)
 
+    if a.cmd == "model":
+        from . import model_hub
+        if a.model_cmd == "pull":
+            try:
+                print(model_hub.pull(a.revision, force=a.force))
+            except Exception as ex:
+                raise SystemExit(f"could not download OPP Model: {ex}")
+            return 0
+        print(json.dumps(model_hub.info(a.revision), indent=2))
+        return 0
     if a.cmd == "generate":
         from .connectors import connect
         from .generate import generate
@@ -93,7 +126,7 @@ def main(argv=None):
         for loc in a.sources:
             print(f"reading {loc.split('@')[-1] if '://' in loc else loc} ...", file=sys.stderr)
             sources.append(connect(loc, sample=a.sample))
-        doc = generate(sources, a.name, a.org, detectors=_detectors(a), previous=prev)
+        doc = generate(sources, a.name, a.org, detectors=_detectors(a, auto=True), previous=prev)
         if preset:
             doc["provenance"]["notes"] = f"industry preset: {preset['id']}"
         doc, removed = clean_model(doc)

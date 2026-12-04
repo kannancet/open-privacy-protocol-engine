@@ -37,8 +37,29 @@ release folder (`model.onnx`, `tokenizer.json`, `labels.json`) gives three thing
 - **Meaning match:** a text vector that matches an organization's own concepts by their
   description. Used only when the release's `labels.json` marks `text_vec` as `ready`.
 
+Releases are published on Hugging Face as [`tiny-bubble-company/opp-model`](https://huggingface.co/tiny-bubble-company/opp-model),
+one tag per version. `pip install open-privacy-protocol-engine` installs the model runtime (ONNX Runtime,
+tokenizers, NumPy); the model itself is downloaded on first use, because pip cannot run code at install
+time. `opp-engine generate` then uses it automatically:
+
 ```bash
-pip install "open-privacy-protocol-engine[model]"
-opp-engine generate postgresql://reader@db/crm --name acme --org Acme --opp-model ./opp-model-v1
-opp-engine serve acme.opp.yaml --mcp --opp-model ./opp-model-v1      # or OPP_MODEL=...
+pip install "open-privacy-protocol-engine[postgres]"
+opp-engine generate postgresql://reader@db/crm --name acme --org Acme   # downloads OPP Model once, then uses it
+opp-engine model pull                  # or download it ahead of time (container images, offline machines)
+opp-engine model info                  # version, cache folder and the release's acceptance results
 ```
+
+- **Version:** each engine release pins a model release and ships its SHA-256 digests, so a file
+  changed on the Hub is refused. `OPP_MODEL_REVISION=v2` (or `opp-engine model pull --revision v2`)
+  uses another release, checked against that release's own `SHA256SUMS`.
+- **Cache:** `$OPP_MODEL_HOME`, else `$XDG_CACHE_HOME/opp-engine/models`, else `~/.cache/opp-engine/models`.
+  After the first download the engine works offline.
+- **Off or elsewhere:** `--no-opp-model` or `OPP_MODEL=off` runs on rules only; `--opp-model ./folder`
+  (or `OPP_MODEL=./folder`) uses a release folder you manage. `HF_ENDPOINT` points at a mirror.
+- **Offline first run:** if the model cannot be downloaded, `generate` says so and continues with the
+  rule detectors.
+- **`check`, `explain` and `serve`** use the model only when asked (`--opp-model auto`, a folder, or
+  `OPP_MODEL`), so a decision point never changes behaviour because a download happened.
+
+Every class the model finds is written as `proposed`, like every other finding, so a person reviews it
+before it is certified.

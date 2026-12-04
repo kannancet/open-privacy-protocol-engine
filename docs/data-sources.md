@@ -122,7 +122,7 @@ The page is fetched once and read as a document.
 - Re-run with `--merge acme.opp.yaml` to keep entries people already **certified** and add only new findings.
 - Add `--industry <NAICS code>` so the review report lists classes your industry usually holds that were not
   found.
-- Add `--opp-model ./opp-model-v1` to find names, addresses and topics in free-text columns too.
+- OPP Model finds names, addresses and topics in free-text columns too; `generate` downloads and uses it automatically (`--no-opp-model` turns it off).
 
 ## Troubleshooting
 
