@@ -1,11 +1,25 @@
 # Connecting data sources
 
-`opp-engine generate` reads one or more sources, samples their values in memory, and writes a privacy
-model. Pass any mix of database URLs, files, folders and web pages:
+`opp-engine scan` reads one or more sources, samples their values in memory, and writes a privacy
+model, or adds to the one that is already in the folder. Pass any mix of database URLs, files, folders
+and web pages:
 
 ```bash
-opp-engine generate <source> [<source> ...] --name acme --org "Acme" -o acme.opp.yaml --report review.md
+opp-engine scan <source> [<source> ...]
 ```
+
+The first scan asks for the organization name (or takes `--org "Acme"`) and writes
+`<name>.opp.yaml`. Later scans need only the source.
+
+| Command | What it does |
+|---|---|
+| `opp-engine scan SOURCE...` | Reads the sources into the model. Sources scanned before and not named again stay as they are; a source named again is read afresh and keeps its certified entries. Concepts, terms and rules are never touched. |
+| `opp-engine sources` | Lists the sources in the model, with what was found in each (`--json` for scripts). |
+| `opp-engine remove ID...` | Takes sources out, by id or locator. Identifier formats only they used go with them, unless certified. |
+| `opp-engine send LINK` | Sends the model to a Hub as a draft. `scan ... --hub LINK` does both in one go. |
+
+All four work on the `.opp.yaml` in the current folder; name another with `--model FILE`. The file is
+rewritten in a fixed layout, so comments added by hand are not kept.
 
 **Before you start**
 
@@ -14,23 +28,30 @@ opp-engine generate <source> [<source> ...] --name acme --org "Acme" -o acme.opp
   and database name are kept (`postgresql://db.internal:5432/crm`).
 - Values are sampled (200 rows or documents per table by default, `--sample N` to change) and used only
   for classification. No value is ever written into the model, the report or the logs.
-- Keep passwords out of your shell history: put the URL in an environment variable.
+- Leave the password out of the URL. At a terminal the engine asks for it with hidden input, uses it
+  for the connection and forgets it. In scripts, put the whole URL in an environment variable and name
+  it with `env:`:
 
 ```bash
-export CRM_URL='postgresql://readonly:••••@db.internal:5432/crm'
-opp-engine generate "$CRM_URL" --name acme --org "Acme" -o acme.opp.yaml
+opp-engine scan postgres://reader@db.internal/crm      # asks: Password for reader@db.internal
+export CRM_URL='postgres://readonly:••••@db.internal:5432/crm'
+opp-engine scan env:CRM_URL                            # for CI
 ```
+
+`opp-engine generate SOURCE... --name N --org O -o FILE` writes a whole model from the sources named
+in one go and takes the same sources; use it in scripts that rebuild the model from scratch.
 
 ## SQL databases
 
-Any database with a [SQLAlchemy](https://docs.sqlalchemy.org/en/20/dialects/) dialect works. Install its
-driver next to the engine, then pass the URL. Every schema the account can read is scanned (system schemas
+Any database with a [SQLAlchemy](https://docs.sqlalchemy.org/en/20/dialects/) dialect works. PostgreSQL,
+MySQL and MariaDB work after a plain install and take a plain URL; for the others, install the driver
+next to the engine, then pass the URL. Every schema the account can read is scanned (system schemas
 are skipped).
 
 | Database | Install | URL format |
 |---|---|---|
-| PostgreSQL | `pip install "open-privacy-protocol-engine[postgres]"` | `postgresql+psycopg://user:pass@host:5432/dbname` |
-| MySQL / MariaDB | `pip install "open-privacy-protocol-engine[mysql]"` | `mysql+pymysql://user:pass@host:3306/dbname` |
+| PostgreSQL | nothing extra | `postgres://user@host:5432/dbname` |
+| MySQL / MariaDB | nothing extra | `mysql://user@host:3306/dbname` |
 | SQLite | nothing extra | `sqlite:///path/to/file.db` |
 | Microsoft SQL Server / Azure SQL | `pip install pyodbc` (and the ODBC driver) | `mssql+pyodbc://user:pass@host/dbname?driver=ODBC+Driver+18+for+SQL+Server` |
 | Oracle | `pip install oracledb` | `oracle+oracledb://user:pass@host:1521/?service_name=ORCL` |
@@ -46,8 +67,7 @@ are skipped).
 Tables become datasets of type `table`; each column becomes a field, named as in the database.
 
 ```bash
-opp-engine generate postgresql+psycopg://readonly@db.internal/crm \
-    --name acme --org "Acme" --industry 541511 -o acme.opp.yaml --report review.md
+opp-engine scan postgres://readonly@db.internal/crm --industry 541511 --report review.md
 ```
 
 ## NoSQL databases

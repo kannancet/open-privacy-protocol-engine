@@ -68,6 +68,41 @@ def source_id(loc):
     return base if base[0].isalpha() else "s_" + base
 
 
+# Plain database URLs, as people write them: the scheme SQLAlchemy knows, the drivers to try in order
+# (SQLAlchemy name, module), and the install extra that brings the first one.
+PLAIN_DATABASES = {
+    "postgres": ("postgresql", [("psycopg", "psycopg"), ("psycopg2", "psycopg2")], "postgres"),
+    "postgresql": ("postgresql", [("psycopg", "psycopg"), ("psycopg2", "psycopg2")], "postgres"),
+    "mysql": ("mysql", [("pymysql", "pymysql"), ("mysqldb", "MySQLdb")], "mysql"),
+    "mariadb": ("mariadb", [("pymysql", "pymysql"), ("mysqldb", "MySQLdb")], "mysql"),
+}
+
+
+class SourceError(Exception):
+    """A source that cannot be read, said in words a person can act on."""
+
+
+def plain_url(loc):
+    """`postgres://` written as `postgresql://`; every other locator unchanged."""
+    scheme, sep, rest = str(loc).partition("://")
+    return f"postgresql://{rest}" if sep and scheme.lower() == "postgres" else str(loc)
+
+
+def driver_url(loc):
+    """A database URL SQLAlchemy can open: `postgres://host/db` gets the installed driver
+    (`postgresql+psycopg://host/db`). A URL that already names a driver is left alone."""
+    import importlib.util
+    scheme, sep, rest = str(loc).partition("://")
+    known = PLAIN_DATABASES.get(scheme.lower())
+    if not sep or not known:
+        return str(loc)
+    dialect, drivers, extra = known
+    for name, module in drivers:
+        if importlib.util.find_spec(module):
+            return f"{dialect}+{name}://{rest}"
+    raise SourceError(f"no {dialect} driver is installed; run: pip install \"open-privacy-protocol-engine[{extra}]\"")
+
+
 def connect(locator, sample=200, max_tables=500, max_doc_chars=2_000_000):
     loc = str(locator)
     scheme = urlsplit(loc).scheme
@@ -93,7 +128,12 @@ def connect(locator, sample=200, max_tables=500, max_doc_chars=2_000_000):
 # ---------------------------------------------------------------- databases
 def read_database(url, sample, max_tables):
     import sqlalchemy as sa
-    eng = sa.create_engine(url)
+    locator = safe_locator(plain_url(url))
+    try:
+        eng = sa.create_engine(driver_url(url))
+    except (ImportError, sa.exc.NoSuchModuleError) as e:
+        raise SourceError(f"{locator}: its database driver is not installed ({e}); see "
+                          "https://openprivacyprotocol.com/engine/data-sources/") from None
     insp = sa.inspect(eng)
     tables = []
     with eng.connect() as con:
@@ -112,7 +152,7 @@ def read_database(url, sample, max_tables):
                 name = t if sch in (None, default) else f"{sch}.{t}"
                 tables.append(Table(name, cols))
     eng.dispose()
-    return Source(source_id(url), "database", safe_locator(url), tables)
+    return Source(source_id(url), "database", locator, tables)
 
 
 # ---------------------------------------------------------------- files

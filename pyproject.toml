@@ -26,18 +26,23 @@ dependencies = [
   "onnxruntime>=1.18",
   "tokenizers>=0.19",
   "numpy>=1.26",
+  # The common sources work after a plain install: PostgreSQL, MySQL/MariaDB, PDF and Word.
+  "psycopg[binary]>=3.1",
+  "pymysql>=1.1",
+  "pypdf>=4",
+  "python-docx>=1.1",
 ]
 
 [project.optional-dependencies]
 server = ["fastapi>=0.110", "uvicorn>=0.29"]
 mcp = ["mcp>=1.2,<3"]
-documents = ["pypdf>=4", "python-docx>=1.1"]
 parquet = ["pyarrow>=15"]
-# Kept for old install lines: the model runtime is now a core dependency.
-model = []
-postgres = ["psycopg[binary]>=3.1"]
 mongodb = ["pymongo>=4.6"]
-mysql = ["pymysql>=1.1"]
+# Kept for old install lines: these are now core dependencies.
+model = []
+documents = []
+postgres = []
+mysql = []
 all = ["open-privacy-protocol-engine[server,mcp,documents,parquet,model,mongodb]"]
 test = ["pytest>=8", "httpx>=0.27", "open-privacy-protocol-engine[server,mcp,documents,model,mongodb]"]
 
