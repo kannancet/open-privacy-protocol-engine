@@ -1,13 +1,18 @@
-"""opp-engine: generate a privacy model from sources, review it, and serve it to agents.
+"""opp-engine: scan your data into a privacy model, review it, and serve it to agents.
 
-  opp-engine generate postgresql://reader@db/crm exports/ https://intranet/handbook \\
-      --name acme --org "Acme Ltd" -o acme.opp.yaml --report acme-review.md
+  opp-engine scan postgres://reader@db.internal/crm ./exports      # create the model, or add to it
+  opp-engine sources                                               # what the model covers
+  opp-engine remove exports                                        # take a source out again
+  opp-engine send https://hub.example/connect/hub_model_...        # hand the model to a Hub
   opp-engine check acme.opp.yaml --dest external_ai "Email jane@acme.example about CE-123456"
   opp-engine explain acme.opp.yaml coachee_id
   opp-engine serve acme.opp.yaml --http 127.0.0.1:8765      # REST API
   opp-engine serve acme.opp.yaml --mcp                       # MCP over stdio
   opp-engine serve acme.opp.yaml --http 127.0.0.1:8765 --destinations acme.destinations.yaml \\
       --allow-purpose medical_analysis --decision-log decisions.jsonl
+
+`generate` writes a whole model from the sources named in one go (for scripts and CI):
+  opp-engine generate postgresql://reader@db/crm exports/ --name acme --org "Acme Ltd" -o acme.opp.yaml
 """
 import argparse
 import json
@@ -43,17 +48,180 @@ def _detectors(a, auto=False):
     try:
         from .model_detector import OppModelDetector
         det = OppModelDetector(path)
+        det.folder = Path(path)
     except ImportError as e:
         raise SystemExit(f"OPP Model needs onnxruntime, tokenizers and numpy ({e}); reinstall open-privacy-protocol-engine")
     print(f"using OPP Model ({path})", file=sys.stderr)
     return [RuleDetector(), det]
 
 
+def _detector_note(dets):
+    """What read the data, in words: 'rule detectors' or 'rule detectors + OPP Model v1'."""
+    names = []
+    for d in dets:
+        folder = getattr(d, "folder", None)
+        names.append(f"OPP Model {folder.name}" if folder is not None else
+                     "rule detectors" if d.__class__.__name__ == "RuleDetector" else getattr(d, "name", "detector"))
+    return " + ".join(names)
+
+
+def _write_model(doc, path):
+    path = Path(path)
+    if path.name.endswith(".json"):
+        path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    else:
+        path.write_text(yaml.safe_dump(doc, sort_keys=False, allow_unicode=True, width=120), encoding="utf-8")
+
+
+def _model_file(a):
+    """The privacy model the command works on: --model, else the one in this folder."""
+    from .scan import find_model
+    path = Path(a.model) if a.model else find_model(".")
+    if path is None or not path.exists():
+        raise SystemExit("no privacy model here; run `opp-engine scan SOURCE` first, or name one with --model FILE")
+    return path
+
+
+def _labeller(doc):
+    try:
+        return opp.Model(doc).label
+    except Exception:
+        return str
+
+
+def _preset(industry):
+    if not industry:
+        return None
+    preset = opp.preset_for_naics(industry) if industry.isdigit() else opp.presets().get(industry)
+    if preset is None:
+        raise SystemExit(f"unknown industry {industry}; use a NAICS code or one of {sorted(opp.presets())}")
+    return preset
+
+
+def _read_source(arg, sample):
+    """Connect to one source as typed; errors name the source without its credentials."""
+    from urllib.parse import unquote, urlsplit
+    from .connectors import SourceError, connect, plain_url, safe_locator
+    from .scan import resolve_source
+    loc = resolve_source(arg)
+    shown = safe_locator(plain_url(loc))
+    print(f"reading {shown} ...", file=sys.stderr)
+    try:
+        return connect(loc, sample=sample)
+    except SourceError:
+        raise
+    except FileNotFoundError:
+        raise SourceError(f"{shown}: no such file or folder") from None
+    except Exception as ex:
+        msg = str(ex).strip().splitlines()[0] if str(ex).strip() else ex.__class__.__name__
+        secret = urlsplit(loc).password if "://" in loc else None
+        for s in filter(None, (secret, unquote(secret) if secret else None)):
+            msg = msg.replace(s, "***")
+        raise SourceError(f"could not read {shown}: {msg}") from None
+
+
+def _scan(a):
+    from . import scan as sc
+    from .generate import generate
+    from .hygiene import clean_model
+    from .report import report
+    hub = sc.hub_target(a.hub) if a.hub else None       # a bad link stops the run before any reading
+    path = Path(a.model) if a.model else sc.find_model(".")
+    prev = opp.read(path) if path is not None and path.exists() else None
+    asked = sc.hub_info(*hub) if hub and not prev and not (a.org and a.name) else {}
+    org = a.org or (prev or {}).get("organization") or asked.get("organization")
+    if not org and sys.stdin.isatty():
+        org = input("Organization name (whose privacy model is this?): ").strip()
+    if not org:
+        raise SystemExit('this is a new privacy model: say whose it is with --org "Your organization"')
+    name = a.name or (prev or {}).get("name") or asked.get("name") or sc.slug(org)
+    path = path if path is not None else Path(f"{sc.slug(name)}.opp.yaml")
+    preset = _preset(a.industry)
+    dets = _detectors(a, auto=True)
+    sources = sc.settle_ids([_read_source(arg, a.sample) for arg in a.sources], prev)
+    doc = generate(sources, name, org, detectors=dets, previous=prev)
+    old_notes = (prev or {}).get("provenance", {}).get("notes", "")
+    kept = [n for n in old_notes.split("; ") if n.startswith("industry preset: ")]
+    notes = [f"industry preset: {preset['id']}"] if preset else kept[:1]
+    doc["provenance"]["notes"] = "; ".join(notes + [f"detectors: {_detector_note(dets)}"])
+    doc, removed = clean_model(sc.merge(prev, doc))
+    errs = opp.validate(doc)
+    if errs:
+        raise SystemExit("the scanned model is invalid: " + "; ".join(errs))
+    _write_model(doc, path)
+    ids = [s.id for s in sources]
+    print(f"Scanned {len(ids)} source{'s' if len(ids) != 1 else ''} with {_detector_note(dets)}.\n")
+    print("\n".join(sc.describe(doc, only=set(ids), label=_labeller(doc))))
+    total, todo = len(doc["sources"]), sc.to_review(doc)
+    print(f"\n{'Updated' if prev else 'Wrote'} {path}: {total} source{'s' if total != 1 else ''} in the model, "
+          f"{todo} proposed entr{'ies' if todo != 1 else 'y'} to review.")
+    if a.report:
+        Path(a.report).write_text(report(doc, removed=removed, preset=preset), encoding="utf-8")
+        print(f"Wrote the review report {a.report}.")
+    if hub:
+        sc.hub_send(hub[0], hub[1], path)
+        print(f"Sent to {hub[0]} as a draft. Review and deploy it on the Hub's Privacy context page.")
+    else:
+        print(f"Next: opp-engine report {path}   (what to review)   |   opp-engine sources   |   opp-engine remove SOURCE")
+    return 0
+
+
+def _sources(a):
+    from . import scan as sc
+    path = _model_file(a)
+    doc = opp.read(path)
+    if a.json:
+        print(json.dumps(sc.source_rows(doc), indent=2, ensure_ascii=False))
+        return 0
+    n = len(doc.get("sources", []))
+    print(f"{path}: {doc.get('name')} ({doc.get('organization')}), {n} source{'s' if n != 1 else ''}\n")
+    print("\n".join(sc.describe(doc, label=_labeller(doc))) if n else "  no sources yet; add one with `opp-engine scan SOURCE`")
+    if n:
+        print("\nRead one again with `opp-engine scan SOURCE`; take one out with `opp-engine remove ID`.")
+    return 0
+
+
+def _remove(a):
+    from . import scan as sc
+    path = _model_file(a)
+    before = opp.read(path)
+    doc, gone, unknown = sc.remove(before, a.sources)
+    if unknown:
+        have = ", ".join(s["id"] for s in before.get("sources", [])) or "none"
+        raise SystemExit(f"not a source of {path}: {', '.join(unknown)}. Its sources are: {have}. Nothing was changed.")
+    errs = opp.validate(doc)
+    if errs:
+        raise SystemExit("removing that would leave an invalid model: " + "; ".join(errs) + ". Nothing was changed.")
+    _write_model(doc, path)
+    dropped = len(before.get("identifiers", [])) - len(doc.get("identifiers", []))
+    for s in gone:
+        print(f"removed {s['id']}  ({s['type']}, {s['locator']})")
+    if dropped:
+        print(f"removed {dropped} identifier format{'s' if dropped != 1 else ''} only {'they' if len(gone) != 1 else 'it'} used")
+    left = len(doc["sources"])
+    print(f"Updated {path}: {left} source{'s' if left != 1 else ''} left. Concepts, terms and rules were not touched.")
+    return 0
+
+
+def _send(a):
+    from . import scan as sc
+    if not a.hub:
+        raise SystemExit("give the link the Hub shows: opp-engine send https://hub.example/connect/hub_model_...")
+    base, token = sc.hub_target(a.hub)
+    path = _model_file(a)
+    errs = opp.validate(opp.read(path))
+    if errs:
+        raise SystemExit(f"{path} is not a valid privacy model: " + "; ".join(errs))
+    sc.hub_send(base, token, path)
+    print(f"Sent {path} to {base} as a draft. Review and deploy it on the Hub's Privacy context page.")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="opp-engine", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version=f"opp-engine {__version__} (OPP {opp.SPEC_VERSION})")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    g = sub.add_parser("generate", help="build a privacy model from databases, files, documents and web pages")
+    g = sub.add_parser("generate", help="write a whole privacy model from the sources named (for scripts; see scan)")
     g.add_argument("sources", nargs="+", help="SQLAlchemy URL, file, folder or http(s) URL")
     g.add_argument("--name", required=True)
     g.add_argument("--org", required=True, help="organization name")
@@ -62,6 +230,31 @@ def main(argv=None):
     g.add_argument("--sample", type=int, default=200, help="rows sampled per table (kept in memory only)")
     g.add_argument("--report", default=None, help="also write a Markdown review report")
     g.add_argument("--industry", default=None, help="NAICS 2022 code or preset id (healthcare, finance, ...)")
+    sn = sub.add_parser("scan", help="read sources into the privacy model here: creates it, or adds to it",
+                        description="Read databases, files, folders and web pages into a privacy model. A model that "
+                                    "already exists is added to: sources scanned before and not named again are kept.")
+    sn.add_argument("sources", nargs="+", metavar="SOURCE",
+                    help="a database URL (postgres://user@host/db), a file, a folder, an http(s) URL, or env:NAME "
+                         "to take the URL from an environment variable")
+    sn.add_argument("--org", default=None, help="organization name (asked for when the model is new)")
+    sn.add_argument("--name", default=None, help="model name (default: from the organization)")
+    sn.add_argument("--industry", default=None, help="NAICS 2022 code or preset id (healthcare, finance, ...)")
+    sn.add_argument("--sample", type=int, default=200, help="rows sampled per table (kept in memory only)")
+    sn.add_argument("--report", default=None, help="also write a Markdown review report")
+    sn.add_argument("--hub", default=os.environ.get("OPP_HUB"), metavar="LINK",
+                    help="send the model to a Hub when done: the link the Hub shows (or set OPP_HUB)")
+    ls = sub.add_parser("sources", help="list the sources the privacy model covers")
+    ls.add_argument("--json", action="store_true", help="print JSON")
+    rm = sub.add_parser("remove", help="take sources out of the privacy model",
+                        description="Remove sources by id or locator (see `opp-engine sources`). Concepts, terms "
+                                    "and rules stay; identifier formats only those sources used go with them.")
+    rm.add_argument("sources", nargs="+", metavar="SOURCE", help="a source id or its locator")
+    sd = sub.add_parser("send", help="send the privacy model to a Hub as a draft")
+    sd.add_argument("hub", nargs="?", default=os.environ.get("OPP_HUB"), metavar="LINK",
+                    help="the link the Hub shows, https://hub.example/connect/hub_model_... (or set OPP_HUB)")
+    for p in (sn, ls, rm, sd):
+        p.add_argument("-m", "--model", default=None, metavar="FILE",
+                       help="the privacy model file (default: the .opp.yaml in this folder)")
     r = sub.add_parser("report", help="Markdown review report of a model")
     r.add_argument("model")
     c = sub.add_parser("check", help="check content before sharing it")
@@ -86,10 +279,10 @@ def main(argv=None):
         p.add_argument("--destinations", default=None, help="destination registry (.destinations.yaml)")
         p.add_argument("--allow-purpose", action="append", default=[], metavar="PURPOSE",
                        help="a purpose callers of this engine are authorised for (repeatable)")
-    for p in (g, c, e, s):
+    for p in (g, sn, c, e, s):
         p.add_argument("--opp-model", default=None, metavar="FOLDER|auto|off",
                        help="OPP Model: a release folder, auto (the Hugging Face release, cached) or off. "
-                            "generate uses auto by default")
+                            "scan and generate use auto by default")
         p.add_argument("--no-opp-model", action="store_true", help="rule detectors only")
     m = sub.add_parser("model", help="OPP Model from Hugging Face: pull it ahead of time, or show what is installed")
     msub = m.add_subparsers(dest="model_cmd", required=True)
@@ -110,6 +303,12 @@ def main(argv=None):
             return 0
         print(json.dumps(model_hub.info(a.revision), indent=2))
         return 0
+    if a.cmd in ("scan", "sources", "remove", "send"):
+        from .connectors import SourceError
+        try:
+            return {"scan": _scan, "sources": _sources, "remove": _remove, "send": _send}[a.cmd](a)
+        except SourceError as ex:
+            raise SystemExit(str(ex))
     if a.cmd == "generate":
         from .connectors import connect
         from .generate import generate

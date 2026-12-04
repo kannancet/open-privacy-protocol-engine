@@ -45,7 +45,7 @@ destination will process the content (an ordinary API, a confidential enclave, e
 local model), and answers with a decision that names the obligations the sender must fulfil.
 
 ```
- databases, files,       opp-engine generate       acme.opp.yaml       opp-engine serve       agents
+ databases, files,        opp-engine scan          acme.opp.yaml       opp-engine serve       agents
  documents, web pages  ───────────────────────►   (review, certify)  ──────────────────────►  (MCP / HTTP)
 ```
 
@@ -74,28 +74,47 @@ New to the ideas? Read [Core concepts](https://openprivacyprotocol.com/get-start
 |---|---|
 | **Connect anything** | Any SQLAlchemy database URL (PostgreSQL, MySQL, SQL Server, Oracle, SQLite, Snowflake, BigQuery and more with their drivers); MongoDB and MongoDB Atlas (`mongodb://`, `mongodb+srv://`, with the `[mongodb]` extra), nested fields included; CSV, TSV, JSON, JSON Lines and Parquet files; text, Markdown, HTML, PDF and Word documents; folders and web pages |
 | **Generate** | Every column is classified against the OPP baseline catalog from its name and sampled values; text columns and documents get topic classes (health data, HR matters, internal financials); ID columns get their format (`CE-[0-9]{6}`). Each entry carries its evidence and starts `proposed` |
-| **Better with OPP Model** | With the open-weight [OPP Model](https://github.com/kannancet/open-privacy-protocol-model) (downloaded from Hugging Face on first use and applied automatically by `generate`), names, addresses and confidential topics are found in free text and headerless columns, and the organization's own concepts match by meaning |
+| **Better with OPP Model** | With the open-weight [OPP Model](https://github.com/kannancet/open-privacy-protocol-model) (downloaded from Hugging Face on first use and applied automatically by `scan` and `generate`), names, addresses and confidential topics are found in free text and headerless columns, and the organization's own concepts match by meaning |
 | **Industry presets** | `--industry 622110` (a NAICS code) or `--industry healthcare` lists the classes that industry usually holds and were not found |
 | **Hygiene** | Cues, terms and identifier patterns that would match ordinary text are removed and reported |
-| **Human review** | A Markdown report lists what to check; certified entries survive the next run (`--merge`) |
+| **One source at a time** | `scan` adds to the model that is there: sources scanned before stay as they are, a source named again is read afresh, `sources` lists them and `remove` takes one out |
+| **Human review** | A Markdown report lists what to check; certified entries survive the next scan |
 | **Serve** | The query engine answers `check` (verdict, findings, safe content), `explain` and `list_classes` over MCP or a REST API |
 
 ## Quick start
 
 ```bash
-pip install "open-privacy-protocol-engine[server,mcp,documents]"
+pip install "open-privacy-protocol-engine[server,mcp]"
 
 python tests/sample_data.py demo            # a synthetic CRM database, exports and documents
-opp-engine generate sqlite:///demo/crm.db demo/exports demo/docs \
-    --name acme --org "Acme Coaching (fictional)" -o acme.opp.yaml --report review.md
+opp-engine scan sqlite:///demo/crm.db demo/docs --org "Acme Coaching (fictional)" --name acme   # writes acme.opp.yaml
+opp-engine scan demo/exports                # add another source later
+opp-engine sources                          # what the model covers
+opp-engine remove exports                   # take a source out again
 
 opp-engine check acme.opp.yaml --dest external_ai "Email jane@example.com about CE-123456"
 opp-engine serve acme.opp.yaml --mcp                     # for any MCP client
 opp-engine serve acme.opp.yaml --http 127.0.0.1:8765      # REST API
 ```
 
+A source is a database URL, a file, a folder or a web page:
+
+```bash
+opp-engine scan postgres://reader@db.internal/crm     # asks for the password, hidden; it is not stored
+opp-engine scan env:CRM_URL                           # or take the whole URL from an environment variable
+```
+
 Use a read-only database account. Connection strings are never written into the model; only the
-host and database name are kept.
+host and database name are kept. `scan` reads with the rule detectors and
+[OPP Model](https://huggingface.co/tiny-bubble-company/opp-model), which is downloaded from Hugging Face
+once, verified, and then used from the local cache (`opp-engine model info` shows where). The model
+records which detectors read it under `provenance.notes`.
+
+To hand the model to a Hub, add the link the Hub shows: `opp-engine scan SOURCE --hub LINK`, or send
+the file as it is with `opp-engine send LINK`.
+
+`opp-engine generate SOURCE... --name N --org O -o FILE` still writes a whole model from the sources
+named in one go, for scripts that rebuild it from scratch.
 
 ### Connect an agent over MCP
 

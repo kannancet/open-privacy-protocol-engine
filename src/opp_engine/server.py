@@ -37,7 +37,10 @@ def create_app(engine: Engine, token: Optional[str] = None):
         if token and not hmac.compare_digest((authorization or "").encode(), f"Bearer {token}".encode()):
             raise HTTPException(401, "missing or wrong bearer token")
 
-    app = FastAPI(title="OPP query engine", version="0.2", dependencies=[Depends(auth)])
+    # No request telemetry: spans and logs of a request can carry the values it asks about, and the
+    # engine promises to write none. (Newer FastAPI versions emit OpenTelemetry by themselves.)
+    app = FastAPI(title="OPP query engine", version="0.2", dependencies=[Depends(auth)],
+                  telemetry={"tracing": False, "metrics": False, "logs": False})
 
     @app.get("/healthz")
     def healthz():
