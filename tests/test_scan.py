@@ -368,3 +368,50 @@ def test_a_link_still_wins_over_the_enrollment(work, hub, monkeypatch):
     assert main(["enroll", f"{hub['url']}/connect/hub_model_once"]) == 0
     assert main(["scan", work["exports"], "--hub", f"{hub['url']}/connect/hub_model_abc123"]) == 0
     assert hub["auth"][-1] == "Bearer hub_model_abc123" and len(hub["posts"]) == 1
+
+
+# ---------------------------------------------------------------- versions of the model
+def test_profiles_and_the_enforcement_export(work, capsys):
+    from opp_engine import profiles
+    assert main(["scan", work["db"], work["docs"], "--org", "Acme"]) == 0
+    full = model()
+    full["concepts"] = [{"id": "org.coaching_notes", "label": "Coaching notes", "extends": "confidential.people",
+                         "description": "Notes a coach writes.", "cues": ["coaching session"], "name_hints": ["session_notes"],
+                         "status": "certified"}]
+    full["terms"] = [{"term": "Project Falcon", "class": "confidential.product", "status": "certified"}]
+    Path("acme.opp.yaml").write_text(yaml.safe_dump(full, sort_keys=False))
+    capsys.readouterr()
+
+    assert main(["profiles"]) == 0
+    out = capsys.readouterr().out
+    assert "can be served in 2 versions" in out and "no source, table or field names" in out
+    assert main(["profiles", "--json"]) == 0
+    rows = {r["profile"]: r for r in json.loads(capsys.readouterr().out)}
+    assert rows["full"]["fields"] > 0 and rows["enforcement"]["fields"] == 0
+    assert rows["full"]["classes_found"] == rows["enforcement"]["classes_found"] > 0
+
+    assert main(["export", "-o", "acme.enforcement.opp.yaml"]) == 0
+    small = model("acme.enforcement.opp.yaml")                                   # a valid model
+    text = Path("acme.enforcement.opp.yaml").read_text()
+    for s in full["sources"]:
+        assert s["locator"] not in text
+        for d in s["datasets"]:
+            assert f"name: {d['name']}\n" not in text
+    assert "evidence" not in text and "name_hints" not in text and "crm_db" not in text
+    assert [s["id"] for s in small["sources"]] == ["summary"]
+    # Vocabulary and rules are untouched, and the same classes are found.
+    assert small["terms"] == full["terms"] and small.get("rules") == full.get("rules")
+    assert small["concepts"][0]["cues"] == ["coaching session"]
+    found = lambda d: {c["class"] for s in d["sources"] for x in s["datasets"]
+                       for c in [c for f in x.get("fields", []) for c in f.get("classes", [])] + x.get("topics", [])}
+    assert found(small) == found(full)
+    # The same decision for content.
+    said = lambda d: opp.Model(d).decide("personal.email", "external_ai")
+    assert said(small) == said(full)
+    assert profiles.enforcement_model(small) == small               # doing it twice changes nothing
+    assert model() == full                                          # the model itself is not touched
+
+    assert main(["export", "--profile", "full"]) == 0
+    assert yaml.safe_load(capsys.readouterr().out) == full
+    with pytest.raises(SystemExit):
+        main(["export", "-o", "acme.opp.yaml"])

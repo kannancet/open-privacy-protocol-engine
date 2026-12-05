@@ -40,7 +40,9 @@ ENGINE_PREFIX = "hub_engine_"
 # ---------------------------------------------------------------- which model file
 def find_model(folder="."):
     """The privacy model in a folder: the one file ending in .opp.yaml, or None when there is none."""
-    found = sorted(p for p in Path(folder).iterdir() if p.is_file() and p.name.endswith(MODEL_SUFFIXES))
+    # An exported version (`opp-engine export -o name.enforcement.opp.yaml`) is not the model.
+    found = sorted(p for p in Path(folder).iterdir() if p.is_file() and p.name.endswith(MODEL_SUFFIXES)
+                   and ".enforcement.opp." not in p.name)
     if len(found) > 1:
         raise SourceError("several privacy models here (" + ", ".join(p.name for p in found) + "); name one with --model")
     return found[0] if found else None

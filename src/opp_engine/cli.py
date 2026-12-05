@@ -5,6 +5,8 @@
   opp-engine remove exports                                        # take a source out again
   opp-engine enroll https://hub.example/connect/hub_model_...      # once: connect this machine to a Hub
   opp-engine sync                                                  # send the model to that Hub
+  opp-engine profiles                                              # the versions of the model that can be served
+  opp-engine export --profile enforcement -o acme.enforcement.opp.yaml
   opp-engine check acme.opp.yaml --dest external_ai "Email jane@acme.example about CE-123456"
   opp-engine explain acme.opp.yaml coachee_id
   opp-engine serve acme.opp.yaml --http 127.0.0.1:8765      # REST API
@@ -222,6 +224,51 @@ def _send(a):
     return 0
 
 
+def _profiles(a):
+    import yaml as _yaml
+    from . import profiles as pf
+    path = _model_file(a)
+    doc = opp.read(path)
+    rows = pf.describe(doc)
+    if a.json:
+        print(json.dumps(rows, indent=2, ensure_ascii=False))
+        return 0
+    print(f"{path}: {doc.get('name')} ({doc.get('organization')}) can be served in {len(rows)} versions\n")
+    for r in rows:
+        size = len(_yaml.safe_dump(pf.profile(doc, r["profile"]), sort_keys=False, allow_unicode=True).encode())
+        print(f"  {r['profile']}  ({size / 1024:.0f} KB)")
+        print(f"      {r['for']}")
+        where = (f"{r['sources']} source{'s' if r['sources'] != 1 else ''}, {r['datasets']} tables and documents, "
+                 f"{r['fields']} fields by name" if r["profile"] == "full" else "no source, table or field names")
+        n = lambda k, one, many: f"{r[k]} {one if r[k] == 1 else many}"
+        print(f"      holds: {where}; {n('classes_found', 'class', 'classes')} found, {n('concepts', 'concept', 'concepts')}, "
+              f"{n('identifiers', 'identifier format', 'identifier formats')}, {n('terms', 'term', 'terms')}, the rules")
+    named = [i["id"] for i in doc.get("identifiers", [])]
+    if named:
+        print(f"\nBoth versions carry your identifier formats by name ({', '.join(named[:4])}{', ...' if len(named) > 4 else ''}). "
+              "A scan names them after the field they were found in.")
+    print("\nWrite one with `opp-engine export --profile NAME -o FILE`. `opp-engine sync` sends the full model to the "
+          "Hub, which sends machines the enforcement version.")
+    return 0
+
+
+def _export(a):
+    from . import profiles as pf
+    path = _model_file(a)
+    doc = pf.profile(opp.read(path), a.profile)
+    errs = opp.validate(doc)
+    if errs:
+        raise SystemExit(f"the {a.profile} version of {path} is not a valid privacy model: " + "; ".join(errs))
+    if a.out in (None, "-"):
+        sys.stdout.write(yaml.safe_dump(doc, sort_keys=False, allow_unicode=True, width=120))
+        return 0
+    if Path(a.out).resolve() == Path(path).resolve():
+        raise SystemExit(f"{a.out} is the model itself; write the export to another file")
+    _write_model(doc, a.out)
+    print(f"Wrote the {a.profile} version of {path} to {a.out}.", file=sys.stderr)
+    return 0
+
+
 def _hub_name(doc):
     """'Acme on hub.example': whose Hub this machine is enrolled with."""
     from urllib.parse import urlsplit
@@ -323,7 +370,16 @@ def main(argv=None):
                                     "machines until an admin deploys it there.")
     sy.add_argument("--force", action="store_true",
                     help="replace the Hub's draft even if someone edited it there since the last sync")
-    for p in (sn, ls, rm, sd, sy):
+    pr = sub.add_parser("profiles", help="the versions of the privacy model that can be served, and what each holds")
+    pr.add_argument("--json", action="store_true", help="print JSON")
+    ex = sub.add_parser("export", help="write one version of the privacy model, e.g. the one safe to distribute",
+                        description="Write a version of the privacy model. `enforcement` keeps what applying the rules "
+                                    "needs (classes found, vocabulary, rules) and leaves out source, table and field "
+                                    "names and evidence; it is a valid model with the same decisions for content.")
+    ex.add_argument("--profile", default="enforcement", choices=["full", "enforcement"],
+                    help="which version (default: enforcement)")
+    ex.add_argument("-o", "--out", default=None, metavar="FILE", help="write to FILE (.yaml or .json); default: print")
+    for p in (sn, ls, rm, sd, sy, pr, ex):
         p.add_argument("-m", "--model", default=None, metavar="FILE",
                        help="the privacy model file (default: the .opp.yaml in this folder)")
     r = sub.add_parser("report", help="Markdown review report of a model")
@@ -374,11 +430,12 @@ def main(argv=None):
             return 0
         print(json.dumps(model_hub.info(a.revision), indent=2))
         return 0
-    if a.cmd in ("scan", "sources", "remove", "send", "enroll", "unenroll", "sync"):
+    if a.cmd in ("scan", "sources", "remove", "send", "enroll", "unenroll", "sync", "profiles", "export"):
         from .connectors import SourceError
         try:
             return {"scan": _scan, "sources": _sources, "remove": _remove, "send": _send,
-                    "enroll": _enroll, "unenroll": _unenroll, "sync": _sync}[a.cmd](a)
+                    "enroll": _enroll, "unenroll": _unenroll, "sync": _sync,
+                    "profiles": _profiles, "export": _export}[a.cmd](a)
         except SourceError as ex:
             raise SystemExit(str(ex))
     if a.cmd == "generate":

@@ -19,6 +19,8 @@ The first scan asks for the organization name (or takes `--org "Acme"`) and writ
 | `opp-engine enroll LINK` | Connects this machine to a Hub, once, with the link the Hub shows. Keeps a credential that can only send drafts; `opp-engine unenroll` ends it. |
 | `opp-engine sync` | Sends the model to the Hub this machine is enrolled with, as a draft. A draft edited on the Hub since the last sync is not replaced without `--force`. |
 | `opp-engine send LINK` | Sends the model to a Hub as a draft without enrolling, for CI. `scan ... --hub LINK` does both in one go. |
+| `opp-engine profiles` | Lists the versions of the model that can be served and what each holds: `full` for review, `enforcement` for machines. |
+| `opp-engine export --profile enforcement -o FILE` | Writes the enforcement version: classes found, vocabulary and rules, with no source, table or field names and no evidence. A valid model with the same decisions for content. |
 
 `scan`, `sources`, `remove`, `sync` and `send` work on the `.opp.yaml` in the current folder; name another with `--model FILE`. The file is
 rewritten in a fixed layout, so comments added by hand are not kept.

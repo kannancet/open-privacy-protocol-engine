@@ -129,6 +129,23 @@ with a one-day link and keep nothing on the machine.
 `opp-engine generate SOURCE... --name N --org O -o FILE` still writes a whole model from the sources
 named in one go, for scripts that rebuild it from scratch.
 
+### Two versions of the model
+
+The full model says where your private data is: sources, tables, fields and the evidence for each
+class. Reviewers need that. Something that only applies the rules does not, and should not carry it.
+
+```bash
+opp-engine profiles                                                   # what each version holds
+opp-engine export --profile enforcement -o acme.enforcement.opp.yaml   # the one to distribute
+```
+
+The `enforcement` version keeps the classes found, your concepts, identifier formats, terms and
+rules, and leaves out source, table and field names, evidence and reviewers. It is a valid model
+that gives the same decisions for content. Terms and identifier formats stay in it, because text is
+matched against them; a scan names an identifier after the field it was found in, so rename it in
+the model if that name says too much. A Hub does this itself: `sync` sends it the full model, and it sends machines
+the enforcement version.
+
 ### Connect an agent over MCP
 
 ```json
