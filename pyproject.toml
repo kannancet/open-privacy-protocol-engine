@@ -24,7 +24,7 @@ dependencies = [
   "sqlalchemy>=2.0",
   # OPP Model runtime: the model itself comes from Hugging Face on first use (opp-engine model pull).
   "onnxruntime>=1.18",
-  "tokenizers>=0.19",
+  "tokenizers>=0.19,<1",   # 1.0 has another interface
   "numpy>=1.26",
   # The common sources work after a plain install: PostgreSQL, MySQL/MariaDB, PDF and Word.
   "psycopg[binary]>=3.1",
