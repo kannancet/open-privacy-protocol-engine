@@ -1,13 +1,14 @@
 """opp-engine: scan your data into a privacy model, review it, and serve it to agents.
 
-  opp-engine scan postgres://reader@db.internal/crm ./exports      # create the model, or add to it
-  opp-engine sources                                               # what the model covers
+  opp-engine scan postgres://reader@db.internal/crm ./exports      # read sources; run it again to add more
+  opp-engine generate                                              # write the privacy model out of what was scanned
+  opp-engine view                                                  # review and edit it in the browser
+  opp-engine sources                                               # what has been scanned
   opp-engine remove exports                                        # take a source out again
   opp-engine enroll https://hub.example/connect/hub_model_...      # once: connect this machine to a Hub
   opp-engine sync                                                  # send the model to that Hub
   opp-engine profiles                                              # the versions of the model that can be served
   opp-engine export --profile enforcement -o acme.enforcement.opp.yaml
-  opp-engine view                                                  # open the model in the browser: a tree you can edit
   opp-engine check acme.opp.yaml --dest external_ai "Email jane@acme.example about CE-123456"
   opp-engine explain acme.opp.yaml coachee_id
   opp-engine serve acme.opp.yaml --http 127.0.0.1:8765      # REST API
@@ -15,7 +16,7 @@
   opp-engine serve acme.opp.yaml --http 127.0.0.1:8765 --destinations acme.destinations.yaml \\
       --allow-purpose medical_analysis --decision-log decisions.jsonl
 
-`generate` writes a whole model from the sources named in one go (for scripts and CI):
+For scripts and CI, `generate` with sources scans them and writes the model in one go:
   opp-engine generate postgresql://reader@db/crm exports/ --name acme --org "Acme Ltd" -o acme.opp.yaml
 """
 import argparse
@@ -79,11 +80,23 @@ def _write_model(doc, path):
 
 def _model_file(a):
     """The privacy model the command works on: --model, else the one in this folder."""
-    from .scan import find_model
+    from .scan import find_model, find_scan
     path = Path(a.model) if a.model else find_model(".")
     if path is None or not path.exists():
-        raise SystemExit("no privacy model here; run `opp-engine scan SOURCE` first, or name one with --model FILE")
+        if not a.model and find_scan(".") is not None:
+            raise SystemExit("the sources are scanned but the privacy model is not written yet; run `opp-engine generate`")
+        raise SystemExit("no privacy model here; run `opp-engine scan SOURCE` then `opp-engine generate`, "
+                         "or name one with --model FILE")
     return path
+
+
+def _scanned_file(a):
+    """What `sources` and `remove` work on: the scan, or a model made before there was one."""
+    scan, model = _files(a)
+    for path in (scan, model):
+        if path is not None and path.exists():
+            return path
+    raise SystemExit("nothing has been scanned here yet; run `opp-engine scan SOURCE` first")
 
 
 def _labeller(doc):
@@ -124,74 +137,149 @@ def _read_source(arg, sample):
         raise SourceError(f"could not read {shown}: {msg}") from None
 
 
+def _files(a):
+    """(scan file, model file) a command works on; either may not exist yet, both are None in an empty folder."""
+    from . import scan as sc
+    model = Path(a.model) if getattr(a, "model", None) else sc.find_model(".")
+    scan = sc.scan_file_for(model) if model is not None else sc.find_scan(".")
+    if model is None and scan is not None:
+        model = sc.model_file_for(scan)
+    return scan, model
+
+
 def _scan(a):
     from . import scan as sc
     from .generate import generate
     from .hygiene import clean_model
     from .report import report
     hub = sc.hub_target(a.hub) if a.hub else None       # a bad link stops the run before any reading
-    path = Path(a.model) if a.model else sc.find_model(".")
-    prev = opp.read(path) if path is not None and path.exists() else None
-    asked = sc.hub_info(*hub) if hub and not prev and not (a.org and a.name) else {}
+    scan_path, model_path = _files(a)
+    model = opp.read(model_path) if model_path is not None and model_path.exists() else None
+    prev = opp.read(scan_path) if scan_path is not None and scan_path.exists() else None
+    base = prev or model                   # a model made before scan and generate were two steps holds the scan too
+    asked = sc.hub_info(*hub) if hub and not base and not (a.org and a.name) else {}
     enrolled = None if hub else sc.enrollment()
-    org = (a.org or (prev or {}).get("organization") or asked.get("organization")
+    org = (a.org or (model or base or {}).get("organization") or asked.get("organization")
            or (enrolled or {}).get("organization"))
     if not org and sys.stdin.isatty():
         org = input("Organization name (whose privacy model is this?): ").strip()
     if not org:
         raise SystemExit('this is a new privacy model: say whose it is with --org "Your organization"')
-    name = a.name or (prev or {}).get("name") or asked.get("name") or sc.slug(org)
-    path = path if path is not None else Path(f"{sc.slug(name)}.opp.yaml")
+    name = a.name or (model or base or {}).get("name") or asked.get("name") or sc.slug(org)
+    model_path = model_path if model_path is not None else Path(f"{sc.slug(name)}.opp.yaml")
+    scan_path = scan_path if scan_path is not None else sc.scan_file_for(model_path)
     preset = _preset(a.industry)
     dets = _detectors(a, auto=True)
-    sources = sc.settle_ids([_read_source(arg, a.sample) for arg in a.sources], prev)
-    doc = generate(sources, name, org, detectors=dets, previous=prev)
-    old_notes = (prev or {}).get("provenance", {}).get("notes", "")
+    sources = sc.settle_ids([_read_source(arg, a.sample) for arg in a.sources], base)
+    hints = dict(base or {})               # the model's own concepts and settings help recognise its data
+    for k in ("classifications", "concepts"):
+        if (model or {}).get(k):
+            hints[k] = model[k]
+    doc = generate(sources, name, org, detectors=dets, previous=hints or None)
+    old_notes = (base or {}).get("provenance", {}).get("notes", "")
     kept = [n for n in old_notes.split("; ") if n.startswith("industry preset: ")]
     notes = [f"industry preset: {preset['id']}"] if preset else kept[:1]
     doc["provenance"]["notes"] = "; ".join(notes + [f"detectors: {_detector_note(dets)}"])
-    doc, removed = clean_model(sc.merge(prev, doc))
+    doc, removed = clean_model(sc.merge(base, doc))
+    doc = sc.intake_only(doc)
     errs = opp.validate(doc)
     if errs:
-        raise SystemExit("the scanned model is invalid: " + "; ".join(errs))
-    _write_model(doc, path)
+        raise SystemExit("the scan is invalid: " + "; ".join(errs))
+    _write_model(doc, scan_path)
     ids = [s.id for s in sources]
     print(f"Scanned {len(ids)} source{'s' if len(ids) != 1 else ''} with {_detector_note(dets)}.\n")
     print("\n".join(sc.describe(doc, only=set(ids), label=_labeller(doc))))
-    total, todo = len(doc["sources"]), sc.to_review(doc)
-    print(f"\n{'Updated' if prev else 'Wrote'} {path}: {total} source{'s' if total != 1 else ''} in the model, "
-          f"{todo} proposed entr{'ies' if todo != 1 else 'y'} to review.")
+    total = len(doc["sources"])
+    print(f"\n{'Updated' if prev else 'Wrote'} {scan_path}: {total} source{'s' if total != 1 else ''} scanned so far.")
     if a.report:
         Path(a.report).write_text(report(doc, removed=removed, preset=preset), encoding="utf-8")
         print(f"Wrote the review report {a.report}.")
-    if hub:
-        sc.hub_send(hub[0], hub[1], path)
+    if hub:                                # one go: scan, generate, send
+        _make_model(scan_path, model_path)
+        sc.hub_send(hub[0], hub[1], model_path)
         print(f"Sent to {hub[0]} as a draft. Review and deploy it on the Hub's Privacy context page.")
-    elif enrolled:
-        print(f"Next: opp-engine sync   (sends it to {_hub_name(enrolled)})")
     else:
-        print(f"Next: opp-engine report {path}   (what to review)   |   opp-engine sources   |   opp-engine remove SOURCE")
+        print("Scan more sources the same way, then:")
+        print(f"Next: opp-engine generate   (writes the privacy model {model_path})")
+    return 0
+
+
+def _make_model(scan_path, model_path, industry=None, frameworks=None, merge=None, quiet=False):
+    """Write the privacy model out of the scan: what is private, and what to do with it."""
+    from . import overview as ov
+    from . import scan as sc
+    from .hygiene import clean_model
+    had_model = model_path.exists()
+    prev = opp.read(merge) if merge else opp.read(model_path) if had_model else None
+    if scan_path is not None and scan_path.exists():
+        scan = opp.read(scan_path)
+    elif prev is not None:               # a model made before there were two steps: it is its own scan
+        scan = prev
+    else:
+        raise SystemExit("nothing has been scanned here yet; run `opp-engine scan SOURCE` first")
+    read = sum(len(d.get("fields", [])) for s in scan.get("sources", []) for d in s.get("datasets", []))
+    try:
+        doc, _ = clean_model(ov.refine(scan, prev, generator=f"opp-engine {__version__}"))
+        doc = ov.apply(doc, industry=industry, frameworks=frameworks)
+    except (ValueError, opp.OppError) as e:
+        raise SystemExit(str(e))
+    errs = opp.validate(doc)
+    if errs:
+        raise SystemExit("the generated model is invalid: " + "; ".join(errs))
+    _write_model(doc, model_path)
+    if quiet:
+        return doc
+    kept = sum(len(d.get("fields", [])) for s in doc["sources"] for d in s["datasets"])
+    kinds, todo = len(ov.build(doc)["data_types"]), sc.to_review(doc)
+    print(f"{'Updated' if had_model else 'Wrote'} {model_path}: {kinds} kind{'s' if kinds != 1 else ''} of private or "
+          f"confidential data in {len(doc['sources'])} source{'s' if len(doc['sources']) != 1 else ''}"
+          + (f", {kept:,} of {read:,} fields kept" if read else "")
+          + f", {todo} proposed entr{'ies' if todo != 1 else 'y'} to review.\n")
+    print("\n".join(ov.summary_lines(doc)))
+    return doc
+
+
+def _generate(a):
+    from . import scan as sc
+    scan_path, model_path = _files(a)
+    if a.out:
+        model_path = Path(a.out)
+        if scan_path is None:
+            scan_path = sc.scan_file_for(model_path)
+    if model_path is None:
+        raise SystemExit("nothing has been scanned here yet; run `opp-engine scan SOURCE` first")
+    frameworks = [f.strip() for f in a.frameworks.split(",") if f.strip()] if a.frameworks else None
+    _make_model(scan_path, model_path, industry=a.industry, frameworks=frameworks, merge=a.merge)
+    if a.report:
+        from .report import report
+        Path(a.report).write_text(report(opp.read(model_path)), encoding="utf-8")
+        print(f"\nWrote the review report {a.report}.")
+    enrolled = sc.enrollment()
+    print("\nNext: opp-engine view   (review and edit it in the browser)"
+          + (f"\n      opp-engine sync   (send it to {_hub_name(enrolled)})" if enrolled else ""))
     return 0
 
 
 def _sources(a):
     from . import scan as sc
-    path = _model_file(a)
+    path = _scanned_file(a)
     doc = opp.read(path)
     if a.json:
         print(json.dumps(sc.source_rows(doc), indent=2, ensure_ascii=False))
         return 0
     n = len(doc.get("sources", []))
-    print(f"{path}: {doc.get('name')} ({doc.get('organization')}), {n} source{'s' if n != 1 else ''}\n")
+    print(f"{path}: {doc.get('name')} ({doc.get('organization')}), {n} source{'s' if n != 1 else ''} scanned\n")
     print("\n".join(sc.describe(doc, label=_labeller(doc))) if n else "  no sources yet; add one with `opp-engine scan SOURCE`")
     if n:
-        print("\nRead one again with `opp-engine scan SOURCE`; take one out with `opp-engine remove ID`.")
+        print("\nRead one again with `opp-engine scan SOURCE`; take one out with `opp-engine remove ID`; "
+              "write the model with `opp-engine generate`.")
     return 0
 
 
 def _remove(a):
     from . import scan as sc
-    path = _model_file(a)
+    path = _scanned_file(a)
+    scan_path, model_path = _files(a)
     before = opp.read(path)
     doc, gone, unknown = sc.remove(before, a.sources)
     if unknown:
@@ -208,6 +296,9 @@ def _remove(a):
         print(f"removed {dropped} identifier format{'s' if dropped != 1 else ''} only {'they' if len(gone) != 1 else 'it'} used")
     left = len(doc["sources"])
     print(f"Updated {path}: {left} source{'s' if left != 1 else ''} left. Concepts, terms and rules were not touched.")
+    if path == scan_path and model_path is not None and model_path.exists():
+        _make_model(scan_path, model_path, quiet=True)
+        print(f"Updated {model_path} to match.")
     return 0
 
 
@@ -334,15 +425,23 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="opp-engine", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version=f"opp-engine {__version__} (OPP {opp.SPEC_VERSION})")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    g = sub.add_parser("generate", help="write a whole privacy model from the sources named (for scripts; see scan)")
-    g.add_argument("sources", nargs="+", help="SQLAlchemy URL, file, folder or http(s) URL")
-    g.add_argument("--name", required=True)
-    g.add_argument("--org", required=True, help="organization name")
-    g.add_argument("-o", "--out", default=None, help="output .opp.yaml (default: <name>.opp.yaml)")
-    g.add_argument("--merge", default=None, help="existing model: keep its certified entries, concepts, terms, rules")
+    g = sub.add_parser("generate", help="write the privacy model out of what was scanned",
+                       description="Write the privacy model out of the sources scanned so far (`opp-engine scan`). It keeps "
+                                   "the fields and documents where private or confidential data was found, and puts on "
+                                   "top a description, the industry, the laws and standards that name the data, and for "
+                                   "every kind of data its sensitivity, handling, allowed destinations, risk and "
+                                   "clauses. A reviewer's work in the model is kept. For scripts, name the sources and "
+                                   "it scans and writes in one go: opp-engine generate SOURCE... --name N --org O.")
+    g.add_argument("sources", nargs="*", help="for scripts: scan these and write the model in one go (needs --name and --org)")
+    g.add_argument("--name", default=None)
+    g.add_argument("--org", default=None, help="organization name")
+    g.add_argument("-o", "--out", default=None, help="output .opp.yaml (default: the model here, or <name>.opp.yaml)")
+    g.add_argument("--merge", default=None, help="another model whose certified entries, concepts, terms and rules to keep")
     g.add_argument("--sample", type=int, default=200, help="rows sampled per table (kept in memory only)")
     g.add_argument("--report", default=None, help="also write a Markdown review report")
     g.add_argument("--industry", default=None, help="NAICS 2022 code or preset id (healthcare, finance, ...)")
+    g.add_argument("--frameworks", default=None, metavar="IDS",
+                   help="the laws and standards that apply, e.g. gdpr,hipaa,pci_dss (default: every one that names data found)")
     sn = sub.add_parser("scan", help="read sources into the privacy model here: creates it, or adds to it",
                         description="Read databases, files, folders and web pages into a privacy model. A model that "
                                     "already exists is added to: sources scanned before and not named again are kept.")
@@ -395,7 +494,7 @@ def main(argv=None):
     vw.add_argument("--read-only", action="store_true", help="look, do not change")
     vw.add_argument("--port", type=int, default=0, metavar="N", help="the port to serve on (default: a free one)")
     vw.add_argument("--no-browser", action="store_true", help="print the address, do not open a browser")
-    for p in (sn, ls, rm, sd, sy, pr, ex, vw):
+    for p in (g, sn, ls, rm, sd, sy, pr, ex, vw):
         p.add_argument("-m", "--model", default=None, metavar="FILE",
                        help="the privacy model file (default: the .opp.yaml in this folder)")
     r = sub.add_parser("report", help="Markdown review report of a model")
@@ -454,18 +553,23 @@ def main(argv=None):
                     "profiles": _profiles, "export": _export, "view": _view}[a.cmd](a)
         except SourceError as ex:
             raise SystemExit(str(ex))
+    if a.cmd == "generate" and not a.sources:
+        from .connectors import SourceError
+        try:
+            return _generate(a)
+        except SourceError as ex:
+            raise SystemExit(str(ex))
     if a.cmd == "generate":
+        from . import overview as ov
         from .connectors import connect
         from .generate import generate
         from .hygiene import clean_model
         from .report import report
+        if not (a.name and a.org):
+            raise SystemExit("naming sources scans and writes in one go, which needs --name and --org; "
+                             "or run `opp-engine scan SOURCE` and then `opp-engine generate`")
         prev = opp.read(a.merge) if a.merge else None
-        preset = None
-        if a.industry:
-            preset = (opp.preset_for_naics(a.industry) if a.industry.isdigit()
-                      else opp.presets().get(a.industry))
-            if preset is None:
-                raise SystemExit(f"unknown industry {a.industry}; use a NAICS code or one of {sorted(opp.presets())}")
+        preset = _preset(a.industry)
         sources = []
         for loc in a.sources:
             print(f"reading {loc.split('@')[-1] if '://' in loc else loc} ...", file=sys.stderr)
@@ -473,11 +577,16 @@ def main(argv=None):
         doc = generate(sources, a.name, a.org, detectors=_detectors(a, auto=True), previous=prev)
         if preset:
             doc["provenance"]["notes"] = f"industry preset: {preset['id']}"
-        doc, removed = clean_model(doc)
+        frameworks = [f.strip() for f in a.frameworks.split(",") if f.strip()] if a.frameworks else None
+        try:
+            doc, removed = clean_model(ov.refine(doc, prev, generator=f"opp-engine {__version__}"))
+            doc = ov.apply(doc, industry=a.industry, frameworks=frameworks)
+        except (ValueError, opp.OppError) as e:
+            raise SystemExit(str(e))
         errs = opp.validate(doc)
         if errs:
             raise SystemExit("generated model is invalid: " + "; ".join(errs))
-        out = Path(a.out or f"{a.name}.opp.yaml")
+        out = Path(a.out or a.model or f"{a.name}.opp.yaml")
         out.write_text(yaml.safe_dump(doc, sort_keys=False, allow_unicode=True, width=120))
         print(f"wrote {out}", file=sys.stderr)
         if a.report:

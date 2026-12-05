@@ -25,7 +25,7 @@ def model_file(tmp_path, monkeypatch):
     monkeypatch.chdir(here)
     monkeypatch.setenv("OPP_MODEL", "off")
     monkeypatch.setenv("OPP_ENGINE_HOME", str(tmp_path / "config"))
-    assert main(["scan", data["db"], "--org", "Acme"]) == 0
+    assert main(["scan", data["db"], "--org", "Acme"]) == 0 and main(["generate"]) == 0
     return here / "acme.opp.yaml"
 
 
@@ -75,6 +75,7 @@ def test_the_page_and_the_model(page, model_file):
     assert [s["id"] for s in got["enforcement"]["sources"]] == ["summary"]
     assert "proposed" in got["statuses"] and "certified" in got["statuses"]
     assert set(got["profiles"]) == {"full", "enforcement"}
+    assert got["overview"]["data_types"] and got["overview"]["industry"]["id"]
 
 
 def test_only_the_page_with_the_key_is_answered(page):
@@ -114,7 +115,9 @@ def test_edits_are_checked_and_saved(page, model_file):
     status, saved = page.call("PUT", "/api/model", {"doc": doc, "version": got["version"]})
     assert status == 200 and saved["version"] != got["version"]
     on_disk = yaml.safe_load(model_file.read_text())
-    assert on_disk == doc and opp.validate(on_disk) == [] and "proposed" not in model_file.read_text()
+    assert opp.validate(on_disk) == [] and "proposed" not in model_file.read_text()
+    assert on_disk["sources"] == doc["sources"] and on_disk["organization"] == "Acme Coaching"
+    assert on_disk["description"].startswith("Privacy model of Acme Coaching:"), "the overview in the file follows the edit"
     assert not list(model_file.parent.glob(".*.tmp"))
 
     # The YAML box: text in, the same checks.

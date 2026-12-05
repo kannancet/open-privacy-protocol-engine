@@ -1,29 +1,36 @@
 # Connecting data sources
 
-`opp-engine scan` reads one or more sources, samples their values in memory, and writes a privacy
-model, or adds to the one that is already in the folder. Pass any mix of database URLs, files, folders
-and web pages:
+`opp-engine scan` reads one or more sources, samples their values in memory, and writes what it saw into
+`<name>.scan.yaml`, or adds to the scan that is already in the folder. `opp-engine generate` then writes
+the privacy model, `<name>.opp.yaml`, out of everything scanned. Pass any mix of database URLs, files,
+folders and web pages:
 
 ```bash
 opp-engine scan <source> [<source> ...]
 ```
 
-The first scan asks for the organization name (or takes `--org "Acme"`) and writes
-`<name>.opp.yaml`. Later scans need only the source.
+The first scan asks for the organization name (or takes `--org "Acme"`). Later scans need only the
+source. Then:
+
+```bash
+opp-engine generate     # write the privacy model
+opp-engine view         # review and edit it in the browser
+```
 
 | Command | What it does |
 |---|---|
-| `opp-engine scan SOURCE...` | Reads the sources into the model. Sources scanned before and not named again stay as they are; a source named again is read afresh and keeps its certified entries. Concepts, terms and rules are never touched. |
-| `opp-engine sources` | Lists the sources in the model, with what was found in each (`--json` for scripts). |
-| `opp-engine remove ID...` | Takes sources out, by id or locator. Identifier formats only they used go with them, unless certified. |
+| `opp-engine scan SOURCE...` | Reads the sources into the scan file: every table and field it saw. Sources scanned before and not named again stay as they are; a source named again is read afresh. |
+| `opp-engine generate` | Writes the privacy model out of the scan. Keeps the fields and documents where private or confidential data was found and leaves the rest out. Puts on top a description, the industry (`--industry`), the laws and standards that name the data (`--frameworks gdpr,hipaa` to choose), and for every kind of data its sensitivity, handling, allowed destinations, risk score and clauses. Certified entries, concepts, terms and rules in the model are kept. |
+| `opp-engine sources` | Lists the sources scanned, with what was found in each (`--json` for scripts). |
+| `opp-engine remove ID...` | Takes sources out of the scan and the model, by id or locator. Identifier formats only they used go with them, unless certified. |
 | `opp-engine enroll LINK` | Connects this machine to a Hub, once, with the link the Hub shows. Keeps a credential that can only send drafts; `opp-engine unenroll` ends it. |
 | `opp-engine sync` | Sends the model to the Hub this machine is enrolled with, as a draft. A draft edited on the Hub since the last sync is not replaced without `--force`. |
 | `opp-engine send LINK` | Sends the model to a Hub as a draft without enrolling, for CI. `scan ... --hub LINK` does both in one go. |
 | `opp-engine profiles` | Lists the versions of the model that can be served and what each holds: `full` for review, `enforcement` for machines. |
 | `opp-engine export --profile enforcement -o FILE` | Writes the enforcement version: classes found, vocabulary and rules, with no source, table or field names and no evidence. A valid model with the same decisions for content. |
-| `opp-engine view` | Opens the model in your browser as a tree you can search and edit: change values, certify what was proposed, add and remove entries, or edit the YAML. Shows the full model and the version machines get. Edits are checked against the schema and saved to the file. Served on this machine only. |
+| `opp-engine view` | Opens the model in your browser, starting with the overview by kind of data, and as a tree you can search and edit: change values, certify what was proposed, add and remove entries, or edit the YAML. Shows the full model and the version machines get. Edits are checked against the schema and saved to the file. Served on this machine only. |
 
-`scan`, `sources`, `remove`, `sync` and `send` work on the `.opp.yaml` in the current folder; name another with `--model FILE`. The file is
+The commands work on the `.opp.yaml` in the current folder and the `.scan.yaml` next to it; name another model with `--model FILE`. The file is
 rewritten in a fixed layout, so comments added by hand are not kept.
 
 **Before you start**

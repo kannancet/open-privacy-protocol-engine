@@ -47,4 +47,15 @@ def build(engine: Engine, name="opp"):
     def list_classes(group: Optional[str] = None) -> list:
         return engine.classes(group)
 
+    @mcp.tool(description="Start here. The kinds of private and confidential data this organization holds, highest "
+                          "risk first. For each: how sensitive it is, how it is handled, what may be done with it for "
+                          "each destination (internal, partner, external_ai, public), a risk score, where it was "
+                          "found, and the laws and clauses that cover it. Also the organization's industry and the "
+                          "frameworks that apply. Holds no data values and no table or field names.")
+    def overview() -> dict:
+        out = engine.overview()
+        for t in out["data_types"]:
+            t["found_in"].pop("sources", None)
+        return out
+
     return mcp

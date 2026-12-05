@@ -32,6 +32,7 @@ from urllib.parse import quote, urlsplit
 from .connectors import SourceError, plain_url, safe_locator
 
 MODEL_SUFFIXES = (".opp.yaml", ".opp.yml", ".opp.json")
+SCAN_SUFFIXES = (".scan.yaml", ".scan.yml", ".scan.json")
 NO_LOGIN = {"http", "https", "file", "sqlite", "duckdb"}
 TOKEN_PREFIX = "hub_model_"
 ENGINE_PREFIX = "hub_engine_"
@@ -46,6 +47,39 @@ def find_model(folder="."):
     if len(found) > 1:
         raise SourceError("several privacy models here (" + ", ".join(p.name for p in found) + "); name one with --model")
     return found[0] if found else None
+
+
+def find_scan(folder="."):
+    """what `scan` has read so far: the one file ending in .scan.yaml, or None."""
+    found = sorted(p for p in Path(folder).iterdir() if p.is_file() and p.name.endswith(SCAN_SUFFIXES))
+    if len(found) > 1:
+        raise SourceError("several scans here (" + ", ".join(p.name for p in found) + "); name the model with --model")
+    return found[0] if found else None
+
+
+def _stem(path, suffixes):
+    name = Path(path).name
+    for suf in suffixes:
+        if name.endswith(suf):
+            return name[:-len(suf)]
+    return name.rsplit(".", 1)[0]
+
+
+def scan_file_for(model_path):
+    """The scan that belongs to a model file: acme.opp.yaml -> acme.scan.yaml, next to it."""
+    return Path(model_path).with_name(_stem(model_path, MODEL_SUFFIXES) + ".scan.yaml")
+
+
+def model_file_for(scan_path):
+    return Path(scan_path).with_name(_stem(scan_path, SCAN_SUFFIXES) + ".opp.yaml")
+
+
+INTAKE_KEYS = ("opp", "name", "organization", "catalog", "sources", "classifications", "concepts", "identifiers", "provenance")
+
+
+def intake_only(doc):
+    """A scan holds what was read. Terms, rules, purposes and the overview belong to the model."""
+    return {k: doc[k] for k in INTAKE_KEYS if k in doc}
 
 
 def slug(text):

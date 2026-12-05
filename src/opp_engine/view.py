@@ -26,6 +26,7 @@ import yaml
 import opp
 
 from . import __version__
+from . import overview as ov
 from . import profiles as pf
 
 MAX_BODY = 64 * 1024 * 1024
@@ -89,7 +90,11 @@ class Viewer:
             enforcement = pf.enforcement_model(doc)
         except Exception:                   # too broken to reduce; the errors above say why
             enforcement = None
-        return {"doc": doc, "yaml": to_yaml(doc), "enforcement": enforcement, "errors": errors}
+        try:
+            overview = ov.build(doc) if not errors else None
+        except Exception:
+            overview = None
+        return {"doc": doc, "yaml": to_yaml(doc), "enforcement": enforcement, "overview": overview, "errors": errors}
 
     def read(self):
         try:
@@ -124,7 +129,10 @@ class Viewer:
             if self.path.exists() and body.get("version") != self.version():
                 raise Problem(409, f"{self.path.name} changed on disk since this page loaded it; reload the page, "
                                    "or save again to replace what is there", version=self.version())
-            write_model(out["doc"], self.path)
+            doc = out["doc"]
+            if ov.has_overview(doc):        # the overview in the file follows the edit
+                doc = ov.apply(doc)
+            write_model(doc, self.path)
         return self.read()
 
 

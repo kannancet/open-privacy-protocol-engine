@@ -128,7 +128,7 @@ def test_mcp_tools(model_doc):
     from opp_engine.mcp_server import build
     mcp = build(Engine(opp.Model(model_doc)))
     names = {t.name for t in asyncio.run(mcp.list_tools())}
-    assert names == {"check", "explain", "list_classes", "list_destinations"}
+    assert names == {"check", "explain", "list_classes", "list_destinations", "overview"}
     out = asyncio.run(mcp.call_tool("check", {"content": "card 4111 1111 1111 1111", "destination": "external_ai"}))
     content = out.content if hasattr(out, "content") else out[0]
     res = json.loads(content[0].text)

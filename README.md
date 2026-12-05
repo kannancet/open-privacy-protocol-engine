@@ -45,8 +45,8 @@ destination will process the content (an ordinary API, a confidential enclave, e
 local model), and answers with a decision that names the obligations the sender must fulfil.
 
 ```
- databases, files,        opp-engine scan          acme.opp.yaml       opp-engine serve       agents
- documents, web pages  ───────────────────────►   (review, certify)  ──────────────────────►  (MCP / HTTP)
+ databases, files,       scan        acme.scan.yaml     generate      acme.opp.yaml      serve       agents
+ documents, web pages  ─────────►  (everything read)  ───────────►  (view, certify)  ───────────►  (MCP / HTTP)
 ```
 
 Everything runs on your own infrastructure. **No data value is ever written into the model, the
@@ -77,9 +77,11 @@ New to the ideas? Read [Core concepts](https://openprivacyprotocol.com/get-start
 | **Better with OPP Model** | With the open-weight [OPP Model](https://github.com/kannancet/open-privacy-protocol-model) (downloaded from Hugging Face on first use and applied automatically by `scan` and `generate`), names, addresses and confidential topics are found in free text and headerless columns, and the organization's own concepts match by meaning |
 | **Industry presets** | `--industry 622110` (a NAICS code) or `--industry healthcare` lists the classes that industry usually holds and were not found |
 | **Hygiene** | Cues, terms and identifier patterns that would match ordinary text are removed and reported |
-| **One source at a time** | `scan` adds to the model that is there: sources scanned before stay as they are, a source named again is read afresh, `sources` lists them and `remove` takes one out |
-| **Human review** | A Markdown report lists what to check; certified entries survive the next scan |
-| **Serve** | The query engine answers `check` (verdict, findings, safe content), `explain` and `list_classes` over MCP or a REST API |
+| **Only what matters** | `generate` writes the model out of the scan: the fields and documents where private or confidential data was found, not a copy of the database schema |
+| **Overview on top** | The model opens with a description, the industry, the laws and standards that name the data, and for every kind of data its sensitivity, handling, allowed destinations, risk score and clauses |
+| **One source at a time** | `scan` adds to what was scanned before: sources not named again stay as they are, a source named again is read afresh, `sources` lists them and `remove` takes one out |
+| **Human review** | `view` opens the model in the browser to read, edit and certify; certified entries survive the next scan and generate |
+| **Serve** | The query engine answers `overview` (what kinds of data there are and what to do with each), `check` (verdict, findings, safe content), `explain` and `list_classes` over MCP or a REST API |
 
 ## Quick start
 
@@ -87,15 +89,27 @@ New to the ideas? Read [Core concepts](https://openprivacyprotocol.com/get-start
 pip install "open-privacy-protocol-engine[server,mcp]"
 
 python tests/sample_data.py demo            # a synthetic CRM database, exports and documents
-opp-engine scan sqlite:///demo/crm.db demo/docs --org "Acme Coaching (fictional)" --name acme   # writes acme.opp.yaml
-opp-engine scan demo/exports                # add another source later
-opp-engine sources                          # what the model covers
+opp-engine scan sqlite:///demo/crm.db demo/docs --org "Acme Coaching (fictional)" --name acme   # reads into acme.scan.yaml
+opp-engine scan demo/exports                # scan more, as often as you like
+opp-engine generate                         # writes the privacy model, acme.opp.yaml
+opp-engine view                             # review and edit it in the browser
+opp-engine sources                          # what has been scanned
 opp-engine remove exports                   # take a source out again
 
 opp-engine check acme.opp.yaml --dest external_ai "Email jane@example.com about CE-123456"
 opp-engine serve acme.opp.yaml --mcp                     # for any MCP client
 opp-engine serve acme.opp.yaml --http 127.0.0.1:8765      # REST API
 ```
+
+Three steps, three files to know:
+
+| Step | Command | What it does |
+|---|---|---|
+| 1 | `opp-engine scan SOURCE...` | Reads sources into `NAME.scan.yaml`: everything it saw, every table and field. Run it once per source or with several. |
+| 2 | `opp-engine generate` | Writes `NAME.opp.yaml`, the privacy model: only what is private or confidential, with the overview on top. Add `--industry healthcare` and `--frameworks gdpr,hipaa` to say which apply; the choice is remembered. |
+| 3 | `opp-engine view` | Opens the model in the browser: the overview, the tree, the version machines get, and the YAML, all editable. |
+
+Run `generate` again after scanning more: what a reviewer certified or changed in the model is kept.
 
 A source is a database URL, a file, a folder or a web page:
 
@@ -116,6 +130,7 @@ model is ready:
 ```bash
 opp-engine enroll https://hub.example/connect/hub_model_...   # once; the link works one time
 opp-engine scan postgres://reader@db.internal/crm             # no --org needed: the Hub says whose model it is
+opp-engine generate                                           # write the model
 opp-engine sync                                               # sends the model as the Hub's draft
 ```
 
@@ -126,8 +141,40 @@ sync unless you add `--force`. `opp-engine enroll` without a link shows the enro
 `opp-engine unenroll` ends it. For CI, `opp-engine send LINK` and `scan SOURCE --hub LINK` still send
 with a one-day link and keep nothing on the machine.
 
-`opp-engine generate SOURCE... --name N --org O -o FILE` still writes a whole model from the sources
-named in one go, for scripts that rebuild it from scratch.
+`opp-engine generate SOURCE... --name N --org O -o FILE` scans the sources named and writes the model
+in one go, for scripts that rebuild it from scratch.
+
+### What the model says on top
+
+```yaml
+description: 'Privacy model of Acme: 21 kinds of private or confidential data, found in 3 sources ...'
+extensions:
+- vendor_name: opp-engine
+  data:
+    overview:
+      industry: {id: healthcare, label: Healthcare, basis: set when the model was generated}
+      frameworks:
+      - {id: gdpr, title: Regulation (EU) 2016/679 (General Data Protection Regulation), data_types: 14}
+      data_types:
+      - class: special.health
+        label: Health data
+        sensitivity: restricted
+        handling: block
+        destinations: {internal: block, partner: block, external_ai: block, public: block}
+        risk: {score: 91, level: critical}
+        found_in: {fields: 1, sources: [crm_db]}
+        review: proposed
+        frameworks:
+        - id: gdpr
+          clauses:
+          - clause: Art. 9(1)
+            summary: Prohibits processing of special categories ... unless an exception in Art. 9(2) applies.
+```
+
+The overview is worked out of the model and the catalog every time the model is generated or saved
+in `view`; change the model, not the overview. Clause summaries are in plain words, not the legal
+text. It sits under `extensions` because the OPP 0.2 schema has no keys for it yet. Agents get the
+same overview from the `overview` tool over MCP and `GET /v1/overview`.
 
 ### Two versions of the model
 

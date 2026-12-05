@@ -87,6 +87,37 @@ main { max-width: 1180px; margin: 0 auto; padding: 16px 20px 60px; }
 textarea { width: 100%; min-height: 68vh; resize: vertical; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 12px; font: 12.5px/1.55 var(--mono); tab-size: 2; white-space: pre; }
 .empty { color: var(--muted); padding: 18px 6px; font-family: var(--sans); }
 footer { color: var(--faint); font-size: 12px; margin-top: 14px; }
+.lead { font-size: 15px; line-height: 1.55; margin: 0 0 14px; max-width: 900px; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-bottom: 18px; }
+.fact { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; }
+.fact small { display: block; color: var(--muted); font-size: 12px; }
+.fact b { display: block; font-size: 17px; font-weight: 650; margin: 1px 0; }
+h2 { font-size: 13px; font-weight: 650; margin: 18px 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.laws { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 4px 18px; font-size: 13px; }
+.laws li { display: flex; gap: 8px; align-items: baseline; }
+.laws a { color: inherit; text-decoration-color: var(--border); }
+.laws a:hover { color: var(--accent); }
+.laws .n { margin-left: auto; color: var(--faint); white-space: nowrap; font-size: 12px; }
+.types { width: 100%; border-collapse: collapse; font-size: 13px; }
+.types th { text-align: left; font-size: 11.5px; font-weight: 600; color: var(--muted); padding: 6px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.types td { padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: baseline; }
+.types tr.type { cursor: pointer; }
+.types tr.type:hover { background: var(--accent-soft); }
+.types tr.type td:first-child { white-space: nowrap; }
+.types tr.type .caret { display: inline-block; margin-right: 8px; }
+.types tr.type[aria-expanded="true"] .caret { transform: rotate(90deg); }
+.types code { font: 11.5px var(--mono); color: var(--faint); margin-left: 8px; }
+.pill { display: inline-block; border-radius: 99px; padding: 1px 9px; font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--accent-soft); }
+.pill[data-level="critical"], .pill[data-act="block"] { background: var(--danger-soft); color: var(--danger); }
+.pill[data-level="high"], .pill[data-act="redact"], .pill[data-act="review"] { background: var(--warn-soft); color: var(--warn); }
+.pill[data-level="medium"], .pill[data-act="pseudonymize"], .pill[data-act="generalize"] { background: var(--accent-soft); color: var(--accent); }
+.pill[data-level="low"], .pill[data-act="allow"] { background: var(--ok-soft); color: var(--ok); }
+.detail td { background: var(--bg); padding: 12px 16px 14px 30px; }
+.detail p { margin: 0 0 8px; max-width: 860px; }
+.fw { margin: 8px 0 0; }
+.fw ul { margin: 3px 0 0; padding-left: 18px; }
+.fw li { margin: 2px 0; max-width: 900px; }
+.fw code { font: 12px var(--mono); color: var(--accent); margin: 0 6px 0 0; }
 </style>
 </head>
 <body>
@@ -109,7 +140,8 @@ footer { color: var(--faint); font-size: 12px; margin-top: 14px; }
   <div class="counts" id="counts"></div>
   <div class="tools">
     <div class="seg" id="views">
-      <button data-view="full" aria-pressed="true">Full model</button>
+      <button data-view="overview" aria-pressed="true">Overview</button>
+      <button data-view="full" aria-pressed="false">Full model</button>
       <button data-view="enforcement" aria-pressed="false">Sent to machines</button>
       <button data-view="yaml" aria-pressed="false">YAML</button>
     </div>
@@ -125,7 +157,7 @@ footer { color: var(--faint); font-size: 12px; margin-top: 14px; }
 "use strict";
 const KEY = location.hash.slice(1);
 const NAME_KEYS = ["name", "id", "label", "class", "term", "target", "pattern", "locator"];
-const S = { doc: null, saved: "", version: "", enforcement: null, yaml: "", errors: [], view: "full", q: "", open: new Set(),
+const S = { doc: null, saved: "", version: "", enforcement: null, yaml: "", errors: [], view: "overview", overview: null, openType: new Set(), q: "", open: new Set(),
             closed: new Set(), readOnly: false, statuses: ["proposed", "certified"], history: [], note: null, yamlDirty: false,
             editing: null, profiles: {}, justSaved: false };
 const $ = (id) => document.getElementById(id);
@@ -195,13 +227,13 @@ function recheck() {
     const mine = ++round;
     const r = await api("POST", "/api/check", { doc: S.doc });
     if (mine !== round || !r.ok) return;
-    S.errors = r.data.errors; S.enforcement = r.data.enforcement; S.yaml = r.data.yaml;
+    S.errors = r.data.errors; S.enforcement = r.data.enforcement; S.overview = r.data.overview; S.yaml = r.data.yaml;
     renderHead();
     if (S.view !== "full") renderBody();
   }, 350);
 }
 function take(data) {
-  S.doc = data.doc; S.saved = JSON.stringify(data.doc); S.version = data.version; S.enforcement = data.enforcement;
+  S.doc = data.doc; S.saved = JSON.stringify(data.doc); S.version = data.version; S.enforcement = data.enforcement; S.overview = data.overview;
   S.yaml = data.yaml; S.errors = data.errors; S.readOnly = data.read_only; S.statuses = data.statuses;
   S.profiles = data.profiles; S.file = data.file; S.folder = data.folder; S.engine = data.engine;
   S.history = []; S.yamlDirty = false; S.editing = null;
@@ -222,7 +254,7 @@ async function applyYaml() {
     return false;
   }
   S.history.push(JSON.stringify(S.doc));
-  S.doc = r.data.doc; S.errors = r.data.errors; S.enforcement = r.data.enforcement; S.yaml = r.data.yaml;
+  S.doc = r.data.doc; S.errors = r.data.errors; S.enforcement = r.data.enforcement; S.overview = r.data.overview; S.yaml = r.data.yaml;
   S.yamlDirty = false; S.note = null; S.justSaved = false;
   return true;
 }
@@ -373,16 +405,20 @@ function renderBody() {
   if (!S.doc) return $("body").replaceChildren();
   const y = window.scrollY;
   for (const b of $("views").children) b.setAttribute("aria-pressed", String(b.dataset.view === S.view));
-  const tree = S.view !== "yaml";
+  const tree = S.view === "full" || S.view === "enforcement";
   for (const id of ["q", "expand", "collapse"]) $(id).hidden = !tree;
   const editable = S.view === "full" && !S.readOnly;
-  $("hint").textContent = S.view === "yaml"
+  $("hint").textContent = S.view === "overview"
+    ? "The model by kind of data, highest risk first. Click a line for the clauses that cover it. It follows the model: to change how a kind of data is handled, edit Full model or YAML."
+    : S.view === "yaml"
     ? (S.readOnly ? "The file as YAML." : "The whole file as YAML. Change anything here; it is checked when you save or switch view.")
     : S.view === "enforcement"
       ? "What machines and gateways get: classes found, vocabulary and rules, with no source, table or field names. It follows the full model, so edit that."
       : editable ? "Click a value to change it. Hover a line to certify, add, duplicate or remove. Nothing is written until you save."
         : "Everything in the model: sources, tables and fields, vocabulary and rules.";
-  if (S.view === "yaml") {
+  if (S.view === "overview") {
+    $("body").replaceChildren(overviewBox());
+  } else if (S.view === "yaml") {
     if (!$("yaml")) {
       const box = el("textarea", { id: "yaml", spellcheck: "false", "aria-label": "The model as YAML" });
       if (S.readOnly) box.readOnly = true;
@@ -403,6 +439,56 @@ function renderBody() {
   }
   $("foot").textContent = `opp-engine ${S.engine || ""} · served on this machine only · no data values are in a privacy model`;
   window.scrollTo(0, y);
+}
+function fact(name, value, more) {
+  return el("div", { class: "fact" }, el("small", { text: name }), el("b", { text: value }), el("small", { text: more || "" }));
+}
+function overviewBox() {
+  const o = S.overview;
+  if (!o) return el("div", { class: "card" }, el("div", { class: "empty", text: "The overview appears once the problems above are fixed." }));
+  const titles = Object.fromEntries(o.frameworks.map((f) => [f.id, f.title]));
+  const levels = Object.entries(o.risk.by_level).map(([k, n]) => `${n} ${k}`).join(", ");
+  const box = el("div", {});
+  box.append(el("p", { class: "lead", text: (S.doc && S.doc.description) || o.description }));
+  box.append(el("div", { class: "facts" },
+    fact("Industry", o.industry.label, o.industry.basis),
+    fact("Kinds of private data", String(o.data_types.length), levels),
+    fact("Highest risk", `${o.risk.highest.score} of 100, ${o.risk.highest.level}`, o.data_types.length ? o.data_types[0].label : ""),
+    fact("Laws and standards", String(o.frameworks.length), o.frameworks_basis)));
+  box.append(el("h2", { text: "Kinds of data, and what may be done with each" }));
+  const body = el("tbody");
+  const pill = (text, attr) => el("span", { class: "pill", [attr]: text, text });
+  for (const t of o.data_types) {
+    const open = S.openType.has(t.class), f = t.found_in;
+    const where = ["fields", "documents", "identifiers", "terms"].filter((k) => f[k]).map((k) => plural(f[k], k.slice(0, -1), k)).join(", ") || "vocabulary";
+    const row = el("tr", { class: "type", tabindex: "0", "aria-expanded": String(open),
+      onclick: () => { if (open) S.openType.delete(t.class); else S.openType.add(t.class); renderBody(); },
+      onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); row.click(); } } },
+      el("td", {}, el("span", { class: "caret" }), el("b", { text: t.label }), el("code", { text: t.class })),
+      el("td", {}, pill(`${t.risk.score} ${t.risk.level}`, "data-x")),
+      el("td", { text: t.sensitivity }), el("td", { text: t.handling }),
+      ...["internal", "partner", "external_ai", "public"].map((d) => el("td", {}, pill(t.destinations[d], "data-act"))),
+      el("td", { text: where }),
+      el("td", {}, el("span", { class: "val", "data-status": t.review, text: t.review })));
+    row.children[1].firstChild.setAttribute("data-level", t.risk.level);
+    body.append(row);
+    if (!open) continue;
+    body.append(el("tr", { class: "detail" }, el("td", { colspan: "10" },
+      t.description ? el("p", { text: t.description }) : null,
+      f.sources ? el("p", { class: "hint", text: "Found in: " + f.sources.join(", ") }) : null,
+      ...t.frameworks.map((fw) => el("div", { class: "fw" }, el("b", { text: titles[fw.id] || fw.id }),
+        el("ul", {}, ...fw.clauses.map((c) => el("li", {}, el("code", { text: c.clause }), (c.summary || "") + (c.note ? ` (${c.note})` : "")))))),
+      t.frameworks.length ? null : el("p", { class: "hint", text: "No law or standard in the catalog names this kind of data." }))));
+  }
+  box.append(el("div", { class: "card" }, el("table", { class: "types" },
+    el("thead", {}, el("tr", {}, ...["Data", "Risk", "Sensitivity", "Handling", "Internal", "Partner", "External AI", "Public", "Found in", "Review"].map((h) => el("th", { text: h })))),
+    body)));
+  box.append(el("h2", { text: "Laws and standards that name this data" }));
+  box.append(el("ul", { class: "laws" }, ...o.frameworks.map((f) => el("li", {},
+    f.url ? el("a", { href: f.url, target: "_blank", rel: "noopener noreferrer", text: f.title }) : el("span", { text: f.title }),
+    el("span", { class: "n", text: plural(f.data_types, "kind of data", "kinds of data") })))));
+  box.append(el("p", { class: "hint", text: o.note + " Risk: " + o.risk.method }));
+  return box;
 }
 function render() { renderHead(); renderBody(); }
 

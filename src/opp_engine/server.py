@@ -6,6 +6,7 @@
   POST /v1/explain   {"query": "coachee_id"}       (GET /v1/explain?q= still works; prefer POST, see below)
   GET  /v1/destinations                             the destination registry, if one is loaded
   GET  /v1/classes?group=special
+  GET  /v1/overview  the kinds of data held, with handling, destinations, risk and clauses for each
   GET  /v1/model     the privacy model (no data values are ever in it)
   GET  /healthz
 Bind it to localhost or a private network: the content agents send is the data being checked.
@@ -69,6 +70,10 @@ def create_app(engine: Engine, token: Optional[str] = None):
     @app.get("/v1/classes")
     def classes(group: Optional[str] = None):
         return engine.classes(group)
+
+    @app.get("/v1/overview")
+    def overview():
+        return engine.overview()
 
     @app.get("/v1/model")
     def model():

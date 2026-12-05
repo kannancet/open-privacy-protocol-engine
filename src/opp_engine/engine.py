@@ -174,6 +174,12 @@ class Engine:
                 out.append(entry("term", t["class"], term=t["term"]))
         return {"query": query, "matches": out[:50]}
 
+    def overview(self):
+        """What kinds of private data this organization holds and what to do with each: sensitivity,
+        handling, the action per destination, a risk score, and the laws and clauses that cover it."""
+        from . import overview as ov
+        return ov.build(self.model.doc)
+
     def classes(self, group=None):
         cat = self.model.catalog
         rows = [{"class": cid, "label": c["label"], "group": c["group"], "kind": c["kind"],
