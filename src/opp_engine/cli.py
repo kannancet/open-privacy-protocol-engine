@@ -3,7 +3,8 @@
   opp-engine scan postgres://reader@db.internal/crm ./exports      # create the model, or add to it
   opp-engine sources                                               # what the model covers
   opp-engine remove exports                                        # take a source out again
-  opp-engine send https://hub.example/connect/hub_model_...        # hand the model to a Hub
+  opp-engine enroll https://hub.example/connect/hub_model_...      # once: connect this machine to a Hub
+  opp-engine sync                                                  # send the model to that Hub
   opp-engine check acme.opp.yaml --dest external_ai "Email jane@acme.example about CE-123456"
   opp-engine explain acme.opp.yaml coachee_id
   opp-engine serve acme.opp.yaml --http 127.0.0.1:8765      # REST API
@@ -129,7 +130,9 @@ def _scan(a):
     path = Path(a.model) if a.model else sc.find_model(".")
     prev = opp.read(path) if path is not None and path.exists() else None
     asked = sc.hub_info(*hub) if hub and not prev and not (a.org and a.name) else {}
-    org = a.org or (prev or {}).get("organization") or asked.get("organization")
+    enrolled = None if hub else sc.enrollment()
+    org = (a.org or (prev or {}).get("organization") or asked.get("organization")
+           or (enrolled or {}).get("organization"))
     if not org and sys.stdin.isatty():
         org = input("Organization name (whose privacy model is this?): ").strip()
     if not org:
@@ -161,6 +164,8 @@ def _scan(a):
     if hub:
         sc.hub_send(hub[0], hub[1], path)
         print(f"Sent to {hub[0]} as a draft. Review and deploy it on the Hub's Privacy context page.")
+    elif enrolled:
+        print(f"Next: opp-engine sync   (sends it to {_hub_name(enrolled)})")
     else:
         print(f"Next: opp-engine report {path}   (what to review)   |   opp-engine sources   |   opp-engine remove SOURCE")
     return 0
@@ -217,6 +222,59 @@ def _send(a):
     return 0
 
 
+def _hub_name(doc):
+    """'Acme on hub.example': whose Hub this machine is enrolled with."""
+    from urllib.parse import urlsplit
+    host = urlsplit(doc["hub"]).netloc
+    return f"{doc['organization']} on {host}" if doc.get("organization") else host
+
+
+def _enroll(a):
+    from . import scan as sc
+    if not a.link:
+        doc = sc.enrollment()
+        if not doc:
+            raise SystemExit("give the link the Hub shows on its Privacy context page: "
+                             "opp-engine enroll https://hub.example/connect/hub_model_...")
+        print(f"Enrolled with {_hub_name(doc)} as {doc.get('name')} since {doc.get('enrolled_at')}.")
+        print(f"Last sync: {doc.get('last_sync') or 'never'}.   Leave with `opp-engine unenroll`.")
+        return 0
+    doc = sc.enroll(a.link, name=a.name, version=__version__)
+    print(f"Enrolled with {_hub_name(doc)} as {doc['name']}.")
+    print("This machine can now send privacy model drafts to that Hub, and nothing else. An admin can revoke it there.")
+    print("Next: opp-engine scan SOURCE   then   opp-engine sync")
+    return 0
+
+
+def _unenroll(a):
+    from . import scan as sc
+    doc, told = sc.unenroll()
+    if not doc:
+        print("This machine is not enrolled with a Hub.")
+        return 0
+    print(f"Left {_hub_name(doc)}." + ("" if told else " The Hub could not be told; an admin can remove this machine there."))
+    return 0
+
+
+def _sync(a):
+    from . import scan as sc
+    doc = sc.enrollment()
+    if not doc:
+        raise SystemExit("this machine is not enrolled with a Hub. Copy the enroll command from the Hub's "
+                         "Privacy context page: opp-engine enroll https://hub.example/connect/hub_model_...")
+    path = _model_file(a)
+    model = opp.read(path)
+    errs = opp.validate(model)
+    if errs:
+        raise SystemExit(f"{path} is not a valid privacy model: " + "; ".join(errs))
+    print(f"Sending {path} to {_hub_name(doc)} ...", file=sys.stderr)
+    sc.sync(path, force=a.force)
+    n = len(model.get("sources", []))
+    print(f"Synced {path} ({n} source{'s' if n != 1 else ''}) to {_hub_name(doc)} as a draft.")
+    print(f"Review and deploy it: {doc['hub']}/privacy-context")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="opp-engine", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version=f"opp-engine {__version__} (OPP {opp.SPEC_VERSION})")
@@ -252,7 +310,20 @@ def main(argv=None):
     sd = sub.add_parser("send", help="send the privacy model to a Hub as a draft")
     sd.add_argument("hub", nargs="?", default=os.environ.get("OPP_HUB"), metavar="LINK",
                     help="the link the Hub shows, https://hub.example/connect/hub_model_... (or set OPP_HUB)")
-    for p in (sn, ls, rm, sd):
+    en = sub.add_parser("enroll", help="connect this machine to a Hub, once, with the link the Hub shows",
+                        description="Connect this machine to a Hub. The link works once; what is saved afterwards "
+                                    "can only send privacy model drafts, and an admin can revoke it on the Hub. "
+                                    "Without a link, shows the current enrollment.")
+    en.add_argument("link", nargs="?", default=None, metavar="LINK",
+                    help="the link on the Hub's Privacy context page, https://hub.example/connect/hub_model_...")
+    en.add_argument("--name", default=None, help="what the Hub calls this machine (default: its hostname)")
+    sub.add_parser("unenroll", help="disconnect this machine from its Hub")
+    sy = sub.add_parser("sync", help="send the privacy model to the Hub this machine is enrolled with",
+                        description="Send the privacy model here to the Hub as its draft. Nothing changes on "
+                                    "machines until an admin deploys it there.")
+    sy.add_argument("--force", action="store_true",
+                    help="replace the Hub's draft even if someone edited it there since the last sync")
+    for p in (sn, ls, rm, sd, sy):
         p.add_argument("-m", "--model", default=None, metavar="FILE",
                        help="the privacy model file (default: the .opp.yaml in this folder)")
     r = sub.add_parser("report", help="Markdown review report of a model")
@@ -303,10 +374,11 @@ def main(argv=None):
             return 0
         print(json.dumps(model_hub.info(a.revision), indent=2))
         return 0
-    if a.cmd in ("scan", "sources", "remove", "send"):
+    if a.cmd in ("scan", "sources", "remove", "send", "enroll", "unenroll", "sync"):
         from .connectors import SourceError
         try:
-            return {"scan": _scan, "sources": _sources, "remove": _remove, "send": _send}[a.cmd](a)
+            return {"scan": _scan, "sources": _sources, "remove": _remove, "send": _send,
+                    "enroll": _enroll, "unenroll": _unenroll, "sync": _sync}[a.cmd](a)
         except SourceError as ex:
             raise SystemExit(str(ex))
     if a.cmd == "generate":

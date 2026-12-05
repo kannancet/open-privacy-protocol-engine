@@ -110,8 +110,21 @@ host and database name are kept. `scan` reads with the rule detectors and
 once, verified, and then used from the local cache (`opp-engine model info` shows where). The model
 records which detectors read it under `provenance.notes`.
 
-To hand the model to a Hub, add the link the Hub shows: `opp-engine scan SOURCE --hub LINK`, or send
-the file as it is with `opp-engine send LINK`.
+To work with a Hub, enroll the machine once with the link the Hub shows, then `sync` whenever the
+model is ready:
+
+```bash
+opp-engine enroll https://hub.example/connect/hub_model_...   # once; the link works one time
+opp-engine scan postgres://reader@db.internal/crm             # no --org needed: the Hub says whose model it is
+opp-engine sync                                               # sends the model as the Hub's draft
+```
+
+`enroll` trades the link for this machine's own credential, kept in `~/.config/opp-engine/hub.json`
+(readable by you only). It can send privacy model drafts and nothing else, and an admin can remove
+the machine on the Hub. `sync` does not overwrite a draft someone edited on the Hub since your last
+sync unless you add `--force`. `opp-engine enroll` without a link shows the enrollment and
+`opp-engine unenroll` ends it. For CI, `opp-engine send LINK` and `scan SOURCE --hub LINK` still send
+with a one-day link and keep nothing on the machine.
 
 `opp-engine generate SOURCE... --name N --org O -o FILE` still writes a whole model from the sources
 named in one go, for scripts that rebuild it from scratch.

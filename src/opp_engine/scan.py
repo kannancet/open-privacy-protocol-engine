@@ -4,7 +4,10 @@
   opp-engine scan ./exports                                         # adds one more source later
   opp-engine sources                                                # what the model covers
   opp-engine remove exports                                         # take a source out again
-  opp-engine send https://hub.example/connect/hub_model_...         # hand the model to a Hub
+
+With a Hub, enroll this machine once and `sync` sends the model whenever you are ready:
+  opp-engine enroll https://hub.example/connect/hub_model_...       # the link the Hub shows
+  opp-engine sync                                                   # send the model as the Hub's draft
 
 `scan` differs from `generate` in one thing: a model that already exists is added to. Sources scanned
 before and not named again stay exactly as they are, a source named again is read afresh (its
@@ -17,7 +20,9 @@ import getpass
 import json
 import os
 import re
+import socket
 import sys
+import time
 import urllib.error
 import urllib.request
 from collections import Counter
@@ -29,6 +34,7 @@ from .connectors import SourceError, plain_url, safe_locator
 MODEL_SUFFIXES = (".opp.yaml", ".opp.yml", ".opp.json")
 NO_LOGIN = {"http", "https", "file", "sqlite", "duckdb"}
 TOKEN_PREFIX = "hub_model_"
+ENGINE_PREFIX = "hub_engine_"
 
 
 # ---------------------------------------------------------------- which model file
@@ -253,8 +259,16 @@ def hub_target(link, token=None):
     return f"{p.scheme}://{p.netloc}{base_path}", token
 
 
-def _call(url, token, data=None, content_type=None, timeout=60):
-    req = urllib.request.Request(url, data=data, method="POST" if data is not None else "GET",
+class HubError(SourceError):
+    """The Hub refused: `code` is its HTTP status."""
+
+    def __init__(self, code, detail):
+        super().__init__(f"the Hub answered {code}: {detail}")
+        self.code, self.detail = code, detail
+
+
+def _call(url, token, data=None, content_type=None, timeout=60, method=None):
+    req = urllib.request.Request(url, data=data, method=method or ("POST" if data is not None else "GET"),
                                  headers={"Authorization": f"Bearer {token}", "User-Agent": "opp-engine"})
     if content_type:
         req.add_header("Content-Type", content_type)
@@ -267,7 +281,7 @@ def _call(url, token, data=None, content_type=None, timeout=60):
             detail = json.loads(detail).get("error") or detail
         except (ValueError, AttributeError):
             pass
-        raise SourceError(f"the Hub answered {e.code}: {str(detail).strip() or e.reason}") from None
+        raise HubError(e.code, str(detail).strip() or e.reason) from None
     except (urllib.error.URLError, OSError) as e:
         raise SourceError(f"could not reach the Hub at {urlsplit(url).netloc} ({getattr(e, 'reason', e)})") from None
     try:
@@ -291,3 +305,123 @@ def hub_send(base, token, path):
     p = Path(path)
     kind = "application/json" if p.name.endswith(".json") else "application/yaml"
     return _call(f"{base}/api/privacy-context/models", token, data=p.read_bytes(), content_type=kind)
+
+
+# ---------------------------------------------------------------- a Hub this machine is enrolled with
+def config_home():
+    """Where the enrollment is kept: $OPP_ENGINE_HOME, else $XDG_CONFIG_HOME/opp-engine, else
+    ~/.config/opp-engine."""
+    if os.environ.get("OPP_ENGINE_HOME"):
+        return Path(os.environ["OPP_ENGINE_HOME"]).expanduser()
+    base = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+    return Path(base).expanduser() / "opp-engine"
+
+
+def enrollment_file():
+    return config_home() / "hub.json"
+
+
+def enrollment():
+    """This machine's enrollment ({"hub", "token", "organization", ...}), or None."""
+    try:
+        doc = json.loads(enrollment_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return doc if isinstance(doc, dict) and doc.get("hub") and doc.get("token") else None
+
+
+def save_enrollment(doc):
+    """Write the enrollment so that only this user can read it: it holds the machine's credential."""
+    path = enrollment_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(doc, f, indent=2)
+        f.write("\n")
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    return path
+
+
+def _now():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def enroll(link, name=None, version=None):
+    """Trade the Hub's one-time link for this machine's own credential and save it.
+
+    The link's code works once. What is kept afterwards can only send a privacy model draft, and
+    an admin can revoke it on the Hub.
+    """
+    base, code = hub_target(link)
+    name = (name or socket.gethostname() or "engine").strip()[:80]
+    body = json.dumps({"name": name, "version": version}).encode()
+    try:
+        out = _call(f"{base}/api/privacy-context/enroll", code, data=body, content_type="application/json", timeout=30)
+    except HubError as e:
+        if e.code == 401:
+            raise SourceError("this enrollment link is not valid any more: it works once, for 24 hours. "
+                              "Copy a new one from the Hub's Privacy context page.") from None
+        if e.code in (404, 405):
+            raise SourceError(f"the Hub at {urlsplit(base).netloc} cannot enroll engines yet; "
+                              "send the model with `opp-engine send LINK` instead") from None
+        raise
+    if not str(out.get("token", "")).startswith(ENGINE_PREFIX):
+        raise SourceError("the Hub did not answer with a credential for this machine; nothing was saved")
+    doc = {"hub": base, "token": out["token"], "engine_id": out.get("id"), "organization": out.get("organization"),
+           "name": name, "enrolled_at": _now(), "last_draft": None, "last_sync": None}
+    save_enrollment(doc)
+    return doc
+
+
+def unenroll():
+    """Forget the enrollment, telling the Hub first if it can be reached. Returns what was removed."""
+    doc = enrollment()
+    if not doc:
+        return None, False
+    try:
+        _call(f"{doc['hub']}/api/privacy-context/enroll", doc["token"], method="DELETE", timeout=20)
+        told = True
+    except SourceError:
+        told = False
+    try:
+        enrollment_file().unlink()
+    except OSError:
+        pass
+    return doc, told
+
+
+def sync(path, force=False):
+    """Send the privacy model to the enrolled Hub as its draft.
+
+    The Hub refuses (409) when someone edited the draft there since this machine last sent one;
+    `force` replaces it anyway.
+    """
+    doc = enrollment()
+    if not doc:
+        raise SourceError("this machine is not enrolled with a Hub. Copy the enroll command from the Hub's "
+                          "Privacy context page: opp-engine enroll https://hub.example/connect/hub_model_...")
+    p = Path(path)
+    kind = "application/json" if p.name.endswith(".json") else "application/yaml"
+    query = []
+    if doc.get("last_draft") is not None:
+        query.append(f"replaces={quote(str(doc['last_draft']))}")
+    if force:
+        query.append("force=1")
+    url = f"{doc['hub']}/api/privacy-context/models" + ("?" + "&".join(query) if query else "")
+    try:
+        out = _call(url, doc["token"], data=p.read_bytes(), content_type=kind)
+    except HubError as e:
+        if e.code == 401:
+            raise SourceError(f"{urlsplit(doc['hub']).netloc} no longer accepts this machine (its enrollment was "
+                              "revoked). Enroll again with a new link from the Hub's Privacy context page.") from None
+        if e.code == 409:
+            raise SourceError(f"{e.detail}\nNothing was sent. To replace the Hub's draft with this file, run: "
+                              "opp-engine sync --force") from None
+        raise
+    draft = out.get("draft") if isinstance(out.get("draft"), dict) else {}
+    doc["last_draft"], doc["last_sync"] = draft.get("id"), _now()
+    save_enrollment(doc)
+    return doc

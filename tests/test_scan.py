@@ -26,6 +26,7 @@ def work(tmp_path, monkeypatch):
     monkeypatch.setenv("OPP_MODEL", "off")
     monkeypatch.delenv("OPP_HUB", raising=False)
     monkeypatch.delenv("OPP_HUB_TOKEN", raising=False)
+    monkeypatch.setenv("OPP_ENGINE_HOME", str(tmp_path / "config"))
     return data
 
 
@@ -207,7 +208,8 @@ def test_scan_reads_with_the_model_it_was_given(work, monkeypatch, capsys):
 # ---------------------------------------------------------------- the Hub
 @pytest.fixture
 def hub():
-    got = {"posts": [], "auth": []}
+    got = {"posts": [], "auth": [], "codes": {"hub_model_abc123", "hub_model_once"}, "engines": {}, "draft": None,
+           "edited": False, "deleted": []}
 
     class H(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -221,8 +223,13 @@ def hub():
             self.end_headers()
             self.wfile.write(raw)
 
+        def _engine(self):
+            return got["engines"].get((self.headers.get("Authorization") or "")[len("Bearer "):])
+
         def _ok(self):
             got["auth"].append(self.headers.get("Authorization"))
+            if self._engine():
+                return True
             if self.headers.get("Authorization") != "Bearer hub_model_abc123":
                 self._answer(401, {"error": "this upload token is not valid or has expired"})
                 return False
@@ -234,9 +241,28 @@ def hub():
 
         def do_POST(self):
             body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            if self.path == "/api/privacy-context/enroll":
+                code = (self.headers.get("Authorization") or "")[len("Bearer "):]
+                if code not in got["codes"]:
+                    return self._answer(401, {"error": "this upload token is not valid or has expired"})
+                got["codes"].discard(code)                       # a link works once
+                token = f"hub_engine_{len(got['engines']) + 1}"
+                got["engines"][token] = json.loads(body)
+                return self._answer(200, {"id": "eng-1", "token": token, "organization": "Acme"})
             if self._ok():
+                if self._engine():
+                    q = dict(p.split("=") for p in self.path.partition("?")[2].split("&") if p)
+                    if got["edited"] and q.get("replaces") != str(got["draft"]) and q.get("force") != "1":
+                        return self._answer(409, {"error": "The draft on the Hub was edited there after your last sync."})
+                    got["draft"], got["edited"] = (got["draft"] or 0) + 1, False
                 got["posts"].append((self.path, self.headers.get("Content-Type"), body))
-                self._answer(200, {"ok": True})
+                self._answer(200, {"ok": True, "draft": {"id": got["draft"]}})
+
+        def do_DELETE(self):
+            token = (self.headers.get("Authorization") or "")[len("Bearer "):]
+            got["deleted"].append(token)
+            got["engines"].pop(token, None)
+            self._answer(200, {"ok": True})
 
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -274,3 +300,71 @@ def test_a_refused_token_is_said_plainly_and_the_model_is_still_written(work, hu
         main(["scan", work["exports"], "--org", "Acme", "--hub", f"{hub['url']}/connect/hub_model_wrong"])
     assert "401" in str(e.value) and "not valid or has expired" in str(e.value)
     assert ids(model()) == ["exports"] and hub["posts"] == []
+
+
+# ---------------------------------------------------------------- enroll once, then sync
+def test_enroll_scan_sync(work, hub, capsys, monkeypatch):
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False, raising=False)
+    link = f"{hub['url']}/connect/hub_model_once"
+    assert main(["enroll", link, "--name", "build-01"]) == 0
+    assert hub["engines"] == {"hub_engine_1": {"name": "build-01", "version": cli.__version__}}
+    saved = scan.enrollment_file()
+    assert saved.stat().st_mode & 0o777 == 0o600
+    kept = json.loads(saved.read_text())
+    assert (kept["hub"], kept["token"], kept["organization"]) == (hub["url"], "hub_engine_1", "Acme")
+    assert "hub_model_once" not in saved.read_text()             # the link itself is not kept
+    out = capsys.readouterr().out
+    assert "Enrolled with Acme on" in out and "hub_engine_1" not in out
+
+    # The link works once.
+    with pytest.raises(SystemExit) as e:
+        main(["enroll", link])
+    assert "works once" in str(e.value)
+
+    # scan needs no --org and no link, and sends nothing by itself.
+    assert main(["scan", work["exports"]]) == 0
+    assert model()["organization"] == "Acme" and hub["posts"] == []
+    assert "Next: opp-engine sync" in capsys.readouterr().out
+
+    assert main(["sync"]) == 0
+    (path, ctype, body), = hub["posts"]
+    assert path == "/api/privacy-context/models" and ctype == "application/yaml"
+    assert yaml.safe_load(body) == model()
+    assert hub["auth"][-1] == "Bearer hub_engine_1"
+    assert "Synced acme.opp.yaml (1 source) to Acme on" in capsys.readouterr().out
+
+    # The next sync says which draft it replaces.
+    assert main(["scan", work["docs"]]) == 0 and main(["sync"]) == 0
+    assert hub["posts"][-1][0] == "/api/privacy-context/models?replaces=1"
+
+    # A draft edited on the Hub is not overwritten unless asked.
+    hub["edited"], hub["draft"] = True, 7
+    with pytest.raises(SystemExit) as e:
+        main(["sync"])
+    assert "edited there" in str(e.value) and "opp-engine sync --force" in str(e.value)
+    assert len(hub["posts"]) == 2
+    assert main(["sync", "--force"]) == 0 and len(hub["posts"]) == 3
+
+    capsys.readouterr()
+    assert main(["enroll"]) == 0 and "Enrolled with Acme" in capsys.readouterr().out
+    assert main(["unenroll"]) == 0
+    assert hub["deleted"] == ["hub_engine_1"] and not saved.exists()
+    with pytest.raises(SystemExit) as e:
+        main(["sync"])
+    assert "not enrolled" in str(e.value)
+
+
+def test_a_revoked_machine_is_told_to_enroll_again(work, hub):
+    assert main(["enroll", f"{hub['url']}/connect/hub_model_once"]) == 0
+    assert main(["scan", work["exports"]]) == 0
+    hub["engines"].clear()
+    with pytest.raises(SystemExit) as e:
+        main(["sync"])
+    assert "revoked" in str(e.value) and "Enroll again" in str(e.value)
+
+
+def test_a_link_still_wins_over_the_enrollment(work, hub, monkeypatch):
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False, raising=False)
+    assert main(["enroll", f"{hub['url']}/connect/hub_model_once"]) == 0
+    assert main(["scan", work["exports"], "--hub", f"{hub['url']}/connect/hub_model_abc123"]) == 0
+    assert hub["auth"][-1] == "Bearer hub_model_abc123" and len(hub["posts"]) == 1
