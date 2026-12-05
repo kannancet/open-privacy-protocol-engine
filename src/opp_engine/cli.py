@@ -388,7 +388,7 @@ def _enroll(a):
     doc = sc.enroll(a.link, name=a.name, version=__version__)
     print(f"Enrolled with {_hub_name(doc)} as {doc['name']}.")
     print("This machine can now send privacy model drafts to that Hub, and nothing else. An admin can revoke it there.")
-    print("Next: opp-engine scan SOURCE   then   opp-engine sync")
+    print("Next: opp-engine scan SOURCE   then   opp-engine generate   then   opp-engine sync")
     return 0
 
 

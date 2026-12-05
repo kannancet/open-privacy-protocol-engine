@@ -298,7 +298,8 @@ def build(doc, industry=None, frameworks=None, catalog=None):
             del entry["description"]
         types.append(entry)
     types.sort(key=lambda t: (-t["risk"]["score"], t["label"]))
-    order = chosen or sorted(covered, key=lambda s: (-covered[s], s))
+    listing = list(refs)                     # the catalog lists the most widely used first
+    order = chosen or sorted(covered, key=lambda s: (-covered[s], listing.index(s)))
     listed = []
     for src in order:
         ref = refs[src]
@@ -350,7 +351,7 @@ def describe(doc, ov):
     if ov["industry"]["id"] != "generic":
         parts.append(f"Industry: {ov['industry']['label']}.")
     if ov["frameworks"]:
-        names = [short_title(f["title"]) for f in ov["frameworks"][:4]]
+        names = [f["id"].upper().replace("_", " ") for f in ov["frameworks"][:6]]
         more = len(ov["frameworks"]) - len(names)
         parts.append(f"Laws and standards that name this data: {', '.join(names)}" + (f", and {more} more." if more > 0 else "."))
     return " ".join(parts)
@@ -359,6 +360,8 @@ def describe(doc, ov):
 def short_title(title):
     """'HIPAA Privacy Rule' out of 'HIPAA Privacy Rule, de-identification safe harbor, 45 CFR ...'."""
     short = title.split(",")[0]
+    if len(short) < 12:                      # 'Japan, Act on the Protection of Personal Information'
+        return title
     head = short.split(" (")[0]
     return head if len(head) >= 12 else short
 
