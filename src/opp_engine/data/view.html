@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Privacy model</title>
+<style>
+:root {
+  --bg: #F5F7FF; --surface: #FFFFFF; --ink: #101428; --muted: #4A5170; --faint: #8A90AB; --border: #E4E7F2;
+  --accent: #6A48E6; --accent-soft: rgba(137, 100, 244, 0.12); --blue: #2F63D6; --ok: #0E7F63; --ok-soft: rgba(14, 127, 99, 0.10);
+  --warn: #9A5B00; --warn-soft: rgba(232, 166, 74, 0.18); --danger: #C22B4A; --danger-soft: rgba(194, 43, 74, 0.10);
+  --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0B1025; --surface: #101428; --ink: #F5F7FF; --muted: #B4BAD4; --faint: #7F86A6; --border: #262C4A;
+    --accent: #A88CFF; --accent-soft: rgba(137, 100, 244, 0.20); --blue: #83D3FF; --ok: #5FD6B4; --ok-soft: rgba(95, 214, 180, 0.12);
+    --warn: #F1BE6F; --warn-soft: rgba(232, 166, 74, 0.16); --danger: #FF8FA6; --danger-soft: rgba(255, 143, 166, 0.12);
+  }
+}
+* { box-sizing: border-box; }
+html { color-scheme: light dark; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans); }
+button, input, select, textarea { font: inherit; color: inherit; }
+header { position: sticky; top: 0; z-index: 5; background: var(--surface); border-bottom: 1px solid var(--border); }
+.bar { max-width: 1180px; margin: 0 auto; padding: 12px 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.title { flex: 1; min-width: 240px; }
+.title h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
+.title p { margin: 0; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.actions { display: flex; align-items: center; gap: 8px; }
+.state { font-size: 12.5px; color: var(--muted); }
+.state[data-kind="dirty"] { color: var(--warn); }
+.state[data-kind="saved"] { color: var(--ok); }
+.btn { border: 1px solid var(--border); background: var(--surface); border-radius: 7px; padding: 6px 12px; cursor: pointer; font-weight: 550; }
+.btn:hover:not(:disabled) { border-color: var(--accent); }
+.btn:disabled { opacity: 0.45; cursor: default; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+@media (prefers-color-scheme: dark) { .btn.primary { color: #0B1025; } }
+main { max-width: 1180px; margin: 0 auto; padding: 16px 20px 60px; }
+.counts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.count { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; font-size: 12.5px; color: var(--muted); }
+.count b { color: var(--ink); font-size: 15px; font-weight: 650; margin-right: 5px; }
+.count[data-kind="warn"] b { color: var(--warn); }
+.note { border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; font-size: 13px; border: 1px solid var(--border); background: var(--surface); }
+.note[data-kind="error"] { border-color: var(--danger); background: var(--danger-soft); }
+.note[data-kind="warn"] { border-color: var(--warn); background: var(--warn-soft); }
+.note b { display: block; margin-bottom: 2px; }
+.note ul { margin: 4px 0 0; padding-left: 18px; font-family: var(--mono); font-size: 12px; }
+.note .btn { margin-top: 8px; }
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 10px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 2px; }
+.seg button { border: 0; background: transparent; border-radius: 6px; padding: 5px 12px; cursor: pointer; color: var(--muted); font-weight: 550; }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.search { flex: 1; min-width: 200px; border: 1px solid var(--border); background: var(--surface); border-radius: 7px; padding: 6px 10px; }
+.search:focus, .edit:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.hint { color: var(--muted); font-size: 12.5px; margin: 0 0 10px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; overflow-x: auto; }
+.tree, .tree ul { list-style: none; margin: 0; padding: 0; }
+.tree { font-family: var(--mono); font-size: 12.5px; line-height: 1.5; }
+.tree ul { margin-left: 9px; padding-left: 14px; border-left: 1px solid var(--border); }
+.row { display: flex; align-items: baseline; gap: 8px; padding: 3px 6px; border-radius: 5px; min-height: 26px; }
+.row:hover { background: var(--accent-soft); }
+.branch { cursor: pointer; }
+.leaf { padding-left: 19px; }
+.caret { width: 0; height: 0; border-left: 5px solid var(--faint); border-top: 4px solid transparent; border-bottom: 4px solid transparent; align-self: center; flex-shrink: 0; transition: transform 0.12s; }
+.branch[aria-expanded="true"] > .caret { transform: rotate(90deg); }
+.key { font-weight: 600; white-space: nowrap; }
+.leaf > .key { font-weight: 400; color: var(--muted); }
+.leaf > .key::after { content: ":"; }
+.sum { color: var(--faint); white-space: nowrap; }
+.val { overflow-wrap: anywhere; border-radius: 4px; padding: 0 3px; margin: 0 -3px; }
+.val[data-kind="string"] { color: var(--ok); }
+.val[data-kind="number"], .val[data-kind="boolean"] { color: var(--blue); }
+.val[data-kind="null"] { color: var(--faint); font-style: italic; }
+.val[data-status="proposed"] { color: var(--warn); }
+.can-edit .val { cursor: text; }
+.can-edit .val:hover { outline: 1px dashed var(--accent); }
+.edit { font-family: var(--mono); font-size: 12.5px; border: 1px solid var(--accent); border-radius: 4px; background: var(--surface); padding: 1px 5px; min-width: 120px; flex: 1; max-width: 640px; }
+.ops { margin-left: auto; display: flex; gap: 4px; visibility: hidden; white-space: nowrap; padding-left: 12px; }
+.row:hover > .ops, .row:focus-within > .ops { visibility: visible; }
+.op { border: 1px solid var(--border); background: var(--surface); border-radius: 5px; padding: 0 7px; font: 11.5px/1.7 var(--sans); cursor: pointer; color: var(--muted); }
+.op:hover { color: var(--accent); border-color: var(--accent); }
+.op.danger:hover { color: var(--danger); border-color: var(--danger); }
+.op.go { color: var(--ok); }
+textarea { width: 100%; min-height: 68vh; resize: vertical; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 12px; font: 12.5px/1.55 var(--mono); tab-size: 2; white-space: pre; }
+.empty { color: var(--muted); padding: 18px 6px; font-family: var(--sans); }
+footer { color: var(--faint); font-size: 12px; margin-top: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="title">
+      <h1 id="name">Privacy model</h1>
+      <p id="where"></p>
+    </div>
+    <div class="actions">
+      <span class="state" id="state"></span>
+      <button class="btn" id="undo" disabled>Undo</button>
+      <button class="btn" id="discard" disabled>Discard changes</button>
+      <button class="btn primary" id="save" disabled>Save</button>
+    </div>
+  </div>
+</header>
+<main>
+  <div id="notes"></div>
+  <div class="counts" id="counts"></div>
+  <div class="tools">
+    <div class="seg" id="views">
+      <button data-view="full" aria-pressed="true">Full model</button>
+      <button data-view="enforcement" aria-pressed="false">Sent to machines</button>
+      <button data-view="yaml" aria-pressed="false">YAML</button>
+    </div>
+    <input class="search" id="q" type="search" placeholder="Search names and values" autocomplete="off" spellcheck="false">
+    <button class="btn" id="expand">Expand all</button>
+    <button class="btn" id="collapse">Collapse all</button>
+  </div>
+  <p class="hint" id="hint"></p>
+  <div id="body"></div>
+  <footer id="foot"></footer>
+</main>
+<script>
+"use strict";
+const KEY = location.hash.slice(1);
+const NAME_KEYS = ["name", "id", "label", "class", "term", "target", "pattern", "locator"];
+const S = { doc: null, saved: "", version: "", enforcement: null, yaml: "", errors: [], view: "full", q: "", open: new Set(),
+            closed: new Set(), readOnly: false, statuses: ["proposed", "certified"], history: [], note: null, yamlDirty: false,
+            editing: null, profiles: {}, justSaved: false };
+const $ = (id) => document.getElementById(id);
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v; else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (k === "text") n.textContent = v; else n.setAttribute(k, v);
+  }
+  for (const kid of kids) if (kid != null) n.append(kid);
+  return n;
+};
+const isBranch = (v) => v !== null && typeof v === "object";
+const entries = (v) => Array.isArray(v) ? v.map((x, i) => [i, x]) : Object.entries(v);
+const pid = (path) => JSON.stringify(path);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+async function api(method, path, body) {
+  const res = await fetch(path, { method, headers: { "X-OPP-Key": KEY, "Content-Type": "application/json" },
+                                  body: body === undefined ? undefined : JSON.stringify(body) });
+  let data = {};
+  try { data = await res.json(); } catch (e) { data = { error: `the server answered ${res.status}` }; }
+  return { ok: res.ok, status: res.status, data };
+}
+
+function itemName(v, i) {
+  if (isBranch(v) && !Array.isArray(v)) for (const k of NAME_KEYS) if (typeof v[k] === "string" && v[k]) return v[k];
+  return `#${Number(i) + 1}`;
+}
+function summary(v) {
+  const n = Array.isArray(v) ? v.length : Object.keys(v).length;
+  return Array.isArray(v) ? plural(n, "item", "items") : plural(n, "field", "fields");
+}
+function at(path) { let v = S.doc; for (const k of path) v = v[k]; return v; }
+function proposedIn(v) {
+  if (!isBranch(v)) return 0;
+  let n = !Array.isArray(v) && v.status === "proposed" ? 1 : 0;
+  for (const [, x] of entries(v)) n += proposedIn(x);
+  return n;
+}
+/** What of a value matches the search: true (all of it), a Map of its children that do, or null. */
+function match(v, q) {
+  if (!isBranch(v)) return String(v).toLowerCase().includes(q) ? true : null;
+  const kept = new Map(), arr = Array.isArray(v);
+  for (const [k, x] of entries(v)) {
+    if (String(arr ? itemName(x, k) : k).toLowerCase().includes(q)) kept.set(k, true);
+    else { const sub = match(x, q); if (sub) kept.set(k, sub); }
+  }
+  return kept.size ? kept : null;
+}
+
+// ---------------------------------------------------------------- changes
+function dirty() { return S.doc !== null && (JSON.stringify(S.doc) !== S.saved || S.yamlDirty); }
+function change(fn) {
+  S.history.push(JSON.stringify(S.doc));
+  if (S.history.length > 30) S.history.shift();
+  fn();
+  S.justSaved = false;
+  S.note = null;
+  render();
+  recheck();
+}
+let timer = 0, round = 0;
+function recheck() {
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    const mine = ++round;
+    const r = await api("POST", "/api/check", { doc: S.doc });
+    if (mine !== round || !r.ok) return;
+    S.errors = r.data.errors; S.enforcement = r.data.enforcement; S.yaml = r.data.yaml;
+    renderHead();
+    if (S.view !== "full") renderBody();
+  }, 350);
+}
+function take(data) {
+  S.doc = data.doc; S.saved = JSON.stringify(data.doc); S.version = data.version; S.enforcement = data.enforcement;
+  S.yaml = data.yaml; S.errors = data.errors; S.readOnly = data.read_only; S.statuses = data.statuses;
+  S.profiles = data.profiles; S.file = data.file; S.folder = data.folder; S.engine = data.engine;
+  S.history = []; S.yamlDirty = false; S.editing = null;
+}
+async function load() {
+  const r = await api("GET", "/api/model");
+  if (!r.ok) { S.note = { kind: "error", title: "Could not open the privacy model", text: r.data.error }; return render(); }
+  take(r.data);
+  render();
+}
+/** Take the YAML box into the model. False when it is not YAML or not a model. */
+async function applyYaml() {
+  if (!S.yamlDirty) return true;
+  const r = await api("POST", "/api/check", { yaml: $("yaml").value });
+  if (!r.ok) {
+    S.note = { kind: "error", title: r.data.error, list: r.data.errors || [] };
+    renderHead();
+    return false;
+  }
+  S.history.push(JSON.stringify(S.doc));
+  S.doc = r.data.doc; S.errors = r.data.errors; S.enforcement = r.data.enforcement; S.yaml = r.data.yaml;
+  S.yamlDirty = false; S.note = null; S.justSaved = false;
+  return true;
+}
+async function save(version) {
+  if (!(await applyYaml())) return;
+  const r = await api("PUT", "/api/model", { doc: S.doc, version: version || S.version });
+  if (r.ok) { take(r.data); S.note = null; S.justSaved = true; return render(); }
+  if (r.status === 409) {
+    S.note = { kind: "warn", title: "The file changed on disk", text: r.data.error,
+               action: ["Save anyway", () => save(r.data.version)] };
+  } else {
+    if (r.data.errors) S.errors = r.data.errors;
+    S.note = r.data.errors ? null : { kind: "error", title: "Not saved", text: r.data.error };
+  }
+  render();
+}
+
+// ---------------------------------------------------------------- the tree
+function parseTyped(text, was) {
+  if (typeof was === "number") { const n = Number(text); return text.trim() !== "" && Number.isFinite(n) ? n : was; }
+  if (typeof was === "boolean") return text === "true";
+  if (was === null) { try { return JSON.parse(text); } catch (e) { return text; } }
+  return text;
+}
+function editor(path, key, value) {
+  const done = (text) => {
+    S.editing = null;
+    const next = parseTyped(text, value);
+    if (next === value) return render();
+    change(() => { at(path.slice(0, -1))[path[path.length - 1]] = next; });
+  };
+  let box;
+  const choices = typeof value === "boolean" ? ["true", "false"]
+    : key === "status" && S.statuses.includes(value) ? S.statuses : null;
+  if (choices) {
+    box = el("select", { class: "edit" }, ...choices.map((c) => el("option", { value: c, text: c })));
+    box.value = String(value);
+    box.addEventListener("change", () => done(box.value));
+    box.addEventListener("blur", () => { if (S.editing) { S.editing = null; render(); } });
+  } else {
+    box = el("input", { class: "edit", spellcheck: "false", autocomplete: "off" });
+    box.value = value === null ? "" : String(value);
+    box.addEventListener("blur", () => { if (S.editing) done(box.value); });
+  }
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !choices) { e.preventDefault(); done(box.value); }
+    if (e.key === "Escape") { S.editing = null; render(); }
+    e.stopPropagation();
+  });
+  setTimeout(() => { box.focus(); if (box.select) box.select(); }, 0);
+  return box;
+}
+function blank(v) {
+  if (Array.isArray(v)) return [];
+  if (isBranch(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === "status" ? "proposed" : blank(x)]));
+  return typeof v === "string" ? "" : v;
+}
+function ops(path, value, inList, editable) {
+  if (!editable) return null;
+  const box = el("span", { class: "ops" });
+  const op = (label, cls, fn) => box.append(el("button", { class: "op " + cls, text: label, onclick: (e) => { e.stopPropagation(); fn(); } }));
+  const todo = S.statuses.includes("certified") ? proposedIn(value) : 0;
+  if (todo) op(todo === 1 ? "Certify" : `Certify ${todo}`, "go", () => change(() => {
+    (function walk(v) { if (!isBranch(v)) return; if (!Array.isArray(v) && v.status === "proposed") v.status = "certified"; for (const [, x] of entries(v)) walk(x); })(at(path));
+  }));
+  if (Array.isArray(value)) op("Add item", "", () => change(() => {
+    const list = at(path);
+    list.push(list.length ? blank(list[list.length - 1]) : "");
+    S.open.add(pid(path));
+    const added = [...path, list.length - 1];
+    if (isBranch(list[list.length - 1])) S.open.add(pid(added)); else S.editing = pid(added);
+  }));
+  else if (isBranch(value)) op("Add field", "", () => {
+    const name = (prompt("Name of the new field") || "").trim();
+    if (!name) return;
+    if (name in at(path)) return alert(`There is already a field called ${name} here.`);
+    change(() => { at(path)[name] = ""; S.open.add(pid(path)); S.editing = pid([...path, name]); });
+  });
+  const parent = path.slice(0, -1), last = path[path.length - 1];
+  if (inList) op("Duplicate", "", () => change(() => { at(parent).splice(last + 1, 0, JSON.parse(JSON.stringify(at(path)))); }));
+  op("Remove", "danger", () => change(() => { if (inList) at(parent).splice(last, 1); else delete at(parent)[last]; }));
+  return box;
+}
+function node(label, key, value, path, inList, filter, editable) {
+  const id = pid(path);
+  if (!isBranch(value)) {
+    const kind = value === null ? "null" : typeof value;
+    const shown = value === null ? "null" : value === "" ? "\"\"" : String(value);
+    const val = S.editing === id && editable ? editor(path, key, value)
+      : el("span", { class: "val", "data-kind": kind, text: shown, ...(key === "status" ? { "data-status": String(value) } : {}),
+                     ...(editable ? { title: "Click to edit", onclick: () => { S.editing = id; render(); } } : {}) });
+    return el("li", {}, el("div", { class: "row leaf" }, el("span", { class: "key", text: label }), val, ops(path, value, inList, editable)));
+  }
+  const kids = entries(value).filter(([k]) => filter === true || filter.has(k));
+  const open = S.q ? !S.closed.has(id) : S.open.has(id);
+  const head = el("div", { class: "row branch", role: "button", tabindex: "0", "aria-expanded": String(open),
+    onclick: () => { const set = S.q ? S.closed : S.open; if (open === !S.q) set.delete(id); else set.add(id); render(); },
+    onkeydown: (e) => { if (e.target === head && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); head.click(); } } },
+    el("span", { class: "caret" }), el("span", { class: "key", text: label }), el("span", { class: "sum", text: summary(value) }),
+    ops(path, value, inList, editable));
+  const li = el("li", {}, head);
+  if (open && kids.length) {
+    const arr = Array.isArray(value);
+    li.append(el("ul", {}, ...kids.map(([k, x]) =>
+      node(arr ? itemName(x, k) : k, arr ? null : k, x, [...path, k], arr, filter === true ? true : filter.get(k), editable))));
+  }
+  return li;
+}
+
+// ---------------------------------------------------------------- the page
+function counts(doc) {
+  const src = doc.sources || [];
+  const sets = src.flatMap((s) => s.datasets || []);
+  return [[src.length, "source", "sources"], [sets.length, "table or document", "tables and documents"],
+          [sets.reduce((n, d) => n + (d.fields || []).length, 0), "field", "fields"],
+          [(doc.concepts || []).length, "concept", "concepts"], [(doc.identifiers || []).length, "ID format", "ID formats"],
+          [(doc.terms || []).length, "term", "terms"]];
+}
+function renderHead() {
+  if (!S.doc) { $("notes").replaceChildren(S.note ? noteBox(S.note) : ""); return; }
+  document.title = `${S.doc.name || S.file} · privacy model`;
+  $("name").textContent = `${S.doc.name || S.file}${S.doc.organization ? " · " + S.doc.organization : ""}`;
+  $("where").textContent = `${S.folder}/${S.file}${S.readOnly ? "  (read-only)" : ""}`;
+  const d = dirty();
+  $("state").textContent = S.readOnly ? "Read-only" : d ? "Unsaved changes" : S.justSaved ? `Saved to ${S.file}` : "";
+  $("state").dataset.kind = d ? "dirty" : "saved";
+  $("save").disabled = S.readOnly || !d;
+  $("discard").disabled = S.readOnly || !d;
+  $("undo").disabled = S.readOnly || !S.history.length;
+  for (const b of [$("save"), $("discard"), $("undo")]) b.hidden = S.readOnly;
+  const notes = [];
+  if (S.note) notes.push(noteBox(S.note));
+  if (S.errors.length) notes.push(noteBox({ kind: "error", list: S.errors.slice(0, 25),
+    title: `${plural(S.errors.length, "problem", "problems")} to fix before this can be saved`,
+    text: S.errors.length > 25 ? `Showing the first 25.` : "" }));
+  $("notes").replaceChildren(...notes);
+  const todo = proposedIn(S.doc);
+  $("counts").replaceChildren(
+    ...counts(S.doc).map(([n, one, many]) => el("div", { class: "count" }, el("b", { text: String(n) }), n === 1 ? one : many)),
+    el("div", { class: "count", "data-kind": todo ? "warn" : "" }, el("b", { text: String(todo) }), "proposed, to review"));
+}
+function noteBox(n) {
+  return el("div", { class: "note", "data-kind": n.kind }, el("b", { text: n.title }), n.text || null,
+    n.list && n.list.length ? el("ul", {}, ...n.list.map((t) => el("li", { text: t }))) : null,
+    n.action ? el("div", {}, el("button", { class: "btn", text: n.action[0], onclick: n.action[1] })) : null);
+}
+function renderBody() {
+  if (!S.doc) return $("body").replaceChildren();
+  const y = window.scrollY;
+  for (const b of $("views").children) b.setAttribute("aria-pressed", String(b.dataset.view === S.view));
+  const tree = S.view !== "yaml";
+  for (const id of ["q", "expand", "collapse"]) $(id).hidden = !tree;
+  const editable = S.view === "full" && !S.readOnly;
+  $("hint").textContent = S.view === "yaml"
+    ? (S.readOnly ? "The file as YAML." : "The whole file as YAML. Change anything here; it is checked when you save or switch view.")
+    : S.view === "enforcement"
+      ? "What machines and gateways get: classes found, vocabulary and rules, with no source, table or field names. It follows the full model, so edit that."
+      : editable ? "Click a value to change it. Hover a line to certify, add, duplicate or remove. Nothing is written until you save."
+        : "Everything in the model: sources, tables and fields, vocabulary and rules.";
+  if (S.view === "yaml") {
+    if (!$("yaml")) {
+      const box = el("textarea", { id: "yaml", spellcheck: "false", "aria-label": "The model as YAML" });
+      if (S.readOnly) box.readOnly = true;
+      box.addEventListener("input", () => { S.yamlDirty = true; S.justSaved = false; renderHead(); });
+      $("body").replaceChildren(box);
+    }
+    if (!S.yamlDirty) $("yaml").value = S.yaml;
+  } else {
+    const root = S.view === "enforcement" ? S.enforcement : S.doc;
+    const q = S.q.trim().toLowerCase();
+    const filter = !root ? null : q ? match(root, q) : true;
+    const list = el("ul", { class: "tree" + (editable ? " can-edit" : "") });
+    if (!root) list.append(el("li", { class: "empty", text: "This version cannot be made until the problems above are fixed." }));
+    else if (!filter) list.append(el("li", { class: "empty", text: `Nothing in this version matches “${S.q.trim()}”.` }));
+    else for (const [k, x] of entries(root)) if (filter === true || filter.has(k))
+      list.append(node(k, k, x, [k], false, filter === true ? true : filter.get(k), editable));
+    $("body").replaceChildren(el("div", { class: "card" }, list));
+  }
+  $("foot").textContent = `opp-engine ${S.engine || ""} · served on this machine only · no data values are in a privacy model`;
+  window.scrollTo(0, y);
+}
+function render() { renderHead(); renderBody(); }
+
+async function show(view) {
+  if (view === S.view) return;
+  if (S.view === "yaml" && !(await applyYaml())) return;
+  if (view === "yaml" && $("yaml")) $("yaml").remove();
+  S.view = view; S.editing = null;
+  render();
+}
+for (const b of $("views").children) b.addEventListener("click", () => show(b.dataset.view));
+$("q").addEventListener("input", (e) => { S.q = e.target.value; S.closed.clear(); S.editing = null; renderBody(); });
+$("expand").addEventListener("click", () => {
+  S.closed.clear();
+  (function walk(v, path) { if (!isBranch(v)) return; S.open.add(pid(path)); for (const [k, x] of entries(v)) walk(x, [...path, k]); })
+    (S.view === "enforcement" ? S.enforcement : S.doc, []);
+  renderBody();
+});
+$("collapse").addEventListener("click", () => {
+  S.open.clear();
+  if (S.q) { const root = S.view === "enforcement" ? S.enforcement : S.doc; for (const [k] of entries(root || {})) S.closed.add(pid([k])); }
+  renderBody();
+});
+$("save").addEventListener("click", () => save());
+$("discard").addEventListener("click", () => {
+  if (!confirm("Discard every change since the last save?")) return;
+  S.doc = JSON.parse(S.saved); S.history = []; S.yamlDirty = false; S.note = null; S.editing = null;
+  if ($("yaml")) $("yaml").remove();
+  render(); recheck();
+});
+function undo() {
+  if (!S.history.length) return;
+  S.doc = JSON.parse(S.history.pop()); S.editing = null; S.yamlDirty = false;
+  if ($("yaml")) $("yaml").remove();
+  render(); recheck();
+}
+$("undo").addEventListener("click", undo);
+document.addEventListener("keydown", (e) => {
+  const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName);
+  if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); if (!$("save").disabled) save(); }
+  if ((e.metaKey || e.ctrlKey) && e.key === "z" && !typing) { e.preventDefault(); undo(); }
+  if (e.key === "/" && !typing && !$("q").hidden) { e.preventDefault(); $("q").focus(); }
+});
+window.addEventListener("beforeunload", (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ""; } });
+
+if (!KEY) { S.note = { kind: "error", title: "This address is missing its key", text: "Open the full address that `opp-engine view` printed in the terminal." }; render(); }
+else load();
+</script>
+</body>
+</html>

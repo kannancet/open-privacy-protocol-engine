@@ -1,2 +1,2 @@
 """opp-engine: generate OPP privacy models from any source and serve them to agents."""
-__version__ = "0.2.0a5"
+__version__ = "0.2.0a6"

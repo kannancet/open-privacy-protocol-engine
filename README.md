@@ -146,6 +146,20 @@ matched against them; a scan names an identifier after the field it was found in
 the model if that name says too much. A Hub does this itself: `sync` sends it the full model, and it sends machines
 the enforcement version.
 
+### Review the model in the browser
+
+```bash
+opp-engine view                # the model in this folder
+opp-engine view --read-only    # look, do not change
+```
+
+Opens the privacy model as a tree you can search and edit: click a value to change it, certify what a
+scan proposed (one entry, a table or a whole source at a time), add, duplicate and remove entries,
+or edit the YAML. A switch shows the full model or the version machines get. Every edit is checked
+against the OPP schema, and nothing is written until you save. The page is served on this machine
+only (`127.0.0.1`), needs the key in the address the command prints, and loads nothing over the
+network. Press Ctrl+C to stop it; then `opp-engine sync` sends the reviewed model to your Hub.
+
 ### Connect an agent over MCP
 
 ```json

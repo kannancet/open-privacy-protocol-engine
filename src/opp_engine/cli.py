@@ -7,6 +7,7 @@
   opp-engine sync                                                  # send the model to that Hub
   opp-engine profiles                                              # the versions of the model that can be served
   opp-engine export --profile enforcement -o acme.enforcement.opp.yaml
+  opp-engine view                                                  # open the model in the browser: a tree you can edit
   opp-engine check acme.opp.yaml --dest external_ai "Email jane@acme.example about CE-123456"
   opp-engine explain acme.opp.yaml coachee_id
   opp-engine serve acme.opp.yaml --http 127.0.0.1:8765      # REST API
@@ -269,6 +270,13 @@ def _export(a):
     return 0
 
 
+def _view(a):
+    from . import view
+    path = _model_file(a)
+    opp.read(path)                         # not a model file: say so here, not in the browser
+    return view.run(path, port=a.port, read_only=a.read_only, browser=not a.no_browser)
+
+
 def _hub_name(doc):
     """'Acme on hub.example': whose Hub this machine is enrolled with."""
     from urllib.parse import urlsplit
@@ -379,7 +387,15 @@ def main(argv=None):
     ex.add_argument("--profile", default="enforcement", choices=["full", "enforcement"],
                     help="which version (default: enforcement)")
     ex.add_argument("-o", "--out", default=None, metavar="FILE", help="write to FILE (.yaml or .json); default: print")
-    for p in (sn, ls, rm, sd, sy, pr, ex):
+    vw = sub.add_parser("view", help="open the privacy model in the browser: a tree you can search and edit",
+                        description="Open the privacy model in the browser as a tree: the full model, the version "
+                                    "machines get, and the YAML. Change values, certify what was proposed, add and "
+                                    "remove entries; edits are checked against the OPP schema and saved to the file. "
+                                    "Served on this machine only (127.0.0.1), until you press Ctrl+C.")
+    vw.add_argument("--read-only", action="store_true", help="look, do not change")
+    vw.add_argument("--port", type=int, default=0, metavar="N", help="the port to serve on (default: a free one)")
+    vw.add_argument("--no-browser", action="store_true", help="print the address, do not open a browser")
+    for p in (sn, ls, rm, sd, sy, pr, ex, vw):
         p.add_argument("-m", "--model", default=None, metavar="FILE",
                        help="the privacy model file (default: the .opp.yaml in this folder)")
     r = sub.add_parser("report", help="Markdown review report of a model")
@@ -430,12 +446,12 @@ def main(argv=None):
             return 0
         print(json.dumps(model_hub.info(a.revision), indent=2))
         return 0
-    if a.cmd in ("scan", "sources", "remove", "send", "enroll", "unenroll", "sync", "profiles", "export"):
+    if a.cmd in ("scan", "sources", "remove", "send", "enroll", "unenroll", "sync", "profiles", "export", "view"):
         from .connectors import SourceError
         try:
             return {"scan": _scan, "sources": _sources, "remove": _remove, "send": _send,
                     "enroll": _enroll, "unenroll": _unenroll, "sync": _sync,
-                    "profiles": _profiles, "export": _export}[a.cmd](a)
+                    "profiles": _profiles, "export": _export, "view": _view}[a.cmd](a)
         except SourceError as ex:
             raise SystemExit(str(ex))
     if a.cmd == "generate":
