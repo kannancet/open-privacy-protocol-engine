@@ -148,33 +148,30 @@ in one go, for scripts that rebuild it from scratch.
 
 ```yaml
 description: 'Privacy model of Acme: 21 kinds of private or confidential data, found in 3 sources ...'
-extensions:
-- vendor_name: opp-engine
-  data:
-    overview:
-      industry: {id: healthcare, label: Healthcare, basis: set when the model was generated}
-      frameworks:
-      - {id: gdpr, title: Regulation (EU) 2016/679 (General Data Protection Regulation), data_types: 14}
-      data_types:
-      - class: special.health
-        label: Health data
-        sensitivity: restricted
-        handling: block
-        destinations: {internal: block, partner: block, external_ai: block, public: block}
-        risk: {score: 91, level: critical}
-        found_in: {fields: 1, sources: [crm_db]}
-        review: proposed
-        frameworks:
-        - id: gdpr
-          clauses:
-          - clause: Art. 9(1)
-            summary: Prohibits processing of special categories ... unless an exception in Art. 9(2) applies.
+industry: {id: healthcare, label: Healthcare, basis: set when the model was generated}
+frameworks:
+- {id: gdpr, title: Regulation (EU) 2016/679 (General Data Protection Regulation), data_types: 14}
+data_types:
+- class: special.health
+  label: Health data
+  sensitivity: restricted
+  handling: block
+  destinations: {internal: block, partner: block, external_ai: block, public: block}
+  risk: {score: 91, level: critical}
+  found_in: {fields: 1, sources: [crm_db]}
+  review: proposed
+  frameworks:
+  - id: gdpr
+    clauses:
+    - clause: Art. 9(1)
+      summary: Prohibits processing of special categories ... unless an exception in Art. 9(2) applies.
 ```
 
 The overview is worked out of the model and the catalog every time the model is generated or saved
 in `view`; change the model, not the overview. Clause summaries are in plain words, not the legal
-text. It sits under `extensions` because the OPP 0.2 schema has no keys for it yet. Agents get the
-same overview from the `overview` tool over MCP and `GET /v1/overview`.
+text. `industry`, `frameworks` and `data_types` are part of the OPP specification (section 4.11);
+nothing decides from them, and the version for machines leaves them out. Agents get the same overview
+from the `overview` tool over MCP and `GET /v1/overview`.
 
 ### Two versions of the model
 

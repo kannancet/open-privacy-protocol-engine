@@ -15,8 +15,8 @@ private or confidential data was found, and puts on top what a reader, human or 
     a risk score, where it was found, and the clauses that cover it.
 
 That overview is computed out of the model and the catalog, so it is never the source of truth: it
-is written into the file (as the `opp-engine` extension) to be read, and worked out again whenever
-the model changes.
+is written into the file (as `description`, `industry`, `frameworks` and `data_types`, section 4.11
+of the specification) to be read, and worked out again whenever the model changes.
 """
 import copy
 import datetime as dt
@@ -37,6 +37,9 @@ RISK_METHOD = ("0 to 100. Starts at the sensitivity (internal 20, confidential 5
 PERSONAL_GROUPS = ("personal", "financial", "special", "national_id")
 ALL_PERSONAL = "applies to all personal data"
 CLAUSE_NOTE = "Clause summaries are in plain words, not the legal text. Check the official text before relying on one."
+OVERVIEW_KEYS = ("industry", "frameworks", "data_types")
+CHOSEN = "chosen when the model was generated"
+NAMED = "names data found in this model"
 _GENERATED = re.compile(r"^(\d[\d,]* .* read|Nothing private or confidential was found)")
 
 
@@ -121,8 +124,11 @@ def refine(scan, previous=None, generator=None):
 
     doc = {"opp": scan["opp"], "name": prev.get("name") or scan["name"],
            "organization": prev.get("organization") or scan["organization"]}
-    if prev.get("description") and prev["description"] != _overview_of(prev).get("description"):
+    if prev.get("description") and not prev["description"].startswith("Privacy model of "):
         doc["description"] = prev["description"]
+    for k in ("industry", "frameworks"):     # apply() reads the choices made before out of these
+        if k in prev:
+            doc[k] = copy.deepcopy(prev[k])
     doc["catalog"] = scan["catalog"]
     doc["sources"] = sources
     for k in ("classifications", "concepts"):
@@ -138,7 +144,7 @@ def refine(scan, previous=None, generator=None):
     for k in ("terms", "purposes", "rules"):
         if prev.get(k):
             doc[k] = copy.deepcopy(prev[k])
-    if prev.get("extensions"):               # with the old overview: apply() reads the choices made in it
+    if prev.get("extensions"):               # 0.2.0a7 and a8 kept the overview in an extension; apply() reads it
         doc["extensions"] = copy.deepcopy(prev["extensions"])
     prov = {}
     if generator:
@@ -154,11 +160,35 @@ def refine(scan, previous=None, generator=None):
 
 
 # ---------------------------------------------------------------- what is in it, by kind of data
-def _overview_of(doc):
+def _old_extension(doc):
     for e in (doc or {}).get("extensions", []):
         if e.get("vendor_name") == VENDOR:
             return e.get("data", {}).get("overview", {})
     return {}
+
+
+def _choices(doc):
+    """The industry and frameworks someone chose for this model earlier: (industry entry, [framework ids])."""
+    doc = doc or {}
+    old = _old_extension(doc)
+    industry = doc.get("industry") or old.get("industry") or {}
+    listed = doc.get("frameworks") or []
+    chosen = [f["id"] for f in listed] if listed and all(f.get("basis") == CHOSEN for f in listed) else []
+    return industry, chosen or old.get("frameworks_chosen") or []
+
+
+def has_overview(doc):
+    return any(k in (doc or {}) for k in OVERVIEW_KEYS) or bool(_old_extension(doc))
+
+
+def strip(doc):
+    """The model without its overview: what decides, and what the overview is worked out of."""
+    out = {k: v for k, v in doc.items() if k not in OVERVIEW_KEYS}
+    if "extensions" in out:
+        out["extensions"] = [e for e in out["extensions"] if e.get("vendor_name") != VENDOR]
+        if not out["extensions"]:
+            del out["extensions"]
+    return out
 
 
 def _found(doc):
@@ -218,7 +248,7 @@ def industry_of(doc, industry=None):
     """{id, label, description, basis}. `industry` is a preset id or a NAICS code; without one, the
     choice made before is kept, then a guess is made out of the data found."""
     presets = opp.presets()
-    before = _overview_of(doc).get("industry", {})
+    before = _choices(doc)[0]
     naics = None
     if industry:
         if str(industry).isdigit():
@@ -247,12 +277,13 @@ def industry_of(doc, industry=None):
 
 def build(doc, industry=None, frameworks=None, catalog=None):
     """The overview of a model: industry, frameworks, and one entry per kind of data in it."""
-    model = opp.Model(doc, catalog) if catalog else opp.Model(doc)
+    before_frameworks = _choices(doc)[1]
+    plain = strip(doc)                       # an overview in the file may be out of date; it is never an input
+    model = opp.Model(plain, catalog) if catalog else opp.Model(plain)
     cat = model.catalog
     refs = {r["id"]: r for r in cat.doc.get("references", [])}
-    before = _overview_of(doc)
-    if frameworks is None and before.get("frameworks_chosen"):
-        frameworks = before["frameworks_chosen"]
+    if frameworks is None and before_frameworks:
+        frameworks = before_frameworks
     chosen = [f for f in (frameworks or []) if f]
     unknown = [f for f in chosen if f not in refs]
     if unknown:
@@ -366,33 +397,29 @@ def short_title(title):
     return head if len(head) >= 12 else short
 
 
-def has_overview(doc):
-    return bool(_overview_of(doc))
-
-
 def apply(doc, industry=None, frameworks=None):
-    """The model with its overview written in: the description on top (unless someone wrote their
-    own) and the `opp-engine` extension. Order: what a reader needs first comes first."""
+    """The model with its overview written in (specification 4.11): `description`, `industry`,
+    `frameworks` and `data_types` on top. A description someone wrote themselves is kept."""
     ov = build(doc, industry=industry, frameworks=frameworks)
-    mine = doc.get("description")
-    generated = _overview_of(doc).get("description")
-    out = {}
-    for k in ("opp", "name", "organization"):
-        out[k] = doc[k]
-    out["description"] = mine if mine and mine != generated and not mine.startswith("Privacy model of ") else ov["description"]
-    others = [e for e in doc.get("extensions", []) if e.get("vendor_name") != VENDOR]
-    out["extensions"] = [{"vendor_name": VENDOR, "data": {"overview": ov}}] + others
-    for k, v in doc.items():
+    plain = strip(doc)
+    mine = plain.get("description")
+    out = {k: plain[k] for k in ("opp", "name", "organization")}
+    out["description"] = mine if mine and not mine.startswith("Privacy model of ") else ov["description"]
+    out["industry"] = {k: ov["industry"][k] for k in ("id", "label", "naics", "description", "basis") if k in ov["industry"]}
+    basis = CHOSEN if ov.get("frameworks_chosen") else NAMED
+    out["frameworks"] = [dict(f, basis=basis) for f in ov["frameworks"]]
+    out["data_types"] = ov["data_types"]
+    for k, v in plain.items():
         if k not in out and k != "provenance":
             out[k] = v
-    if "provenance" in doc:
-        out["provenance"] = doc["provenance"]
+    if "provenance" in plain:
+        out["provenance"] = plain["provenance"]
     return out
 
 
 def summary_lines(doc, label=str):
     """Plain-text lines for the terminal: what `generate` wrote."""
-    ov = _overview_of(doc) or build(doc)
+    ov = build(doc)
     lines = [f"  Industry: {ov['industry']['label']}  ({ov['industry']['basis']})"]
     fw = ov["frameworks"]
     if fw:

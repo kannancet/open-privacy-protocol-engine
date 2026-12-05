@@ -19,7 +19,7 @@ classifiers = [
 ]
 requires-python = ">=3.10"
 dependencies = [
-  "open-privacy-protocol>=0.2.0a1",
+  "open-privacy-protocol>=0.2.0a3",
   "pyyaml>=6.0",
   "sqlalchemy>=2.0",
   # OPP Model runtime: the model itself comes from Hugging Face on first use (opp-engine model pull).

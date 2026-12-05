@@ -85,7 +85,7 @@ class Viewer:
         """A document as the page needs it: both versions, the YAML, and what the schema says."""
         if not isinstance(doc, dict):
             raise Problem(422, "a privacy model is a mapping of keys, not a list or a single value")
-        errors = [str(e) for e in opp.validate(doc)]
+        errors = [str(e) for e in opp.validate(ov.strip(doc))]   # the overview in the file is rewritten on save
         try:
             enforcement = pf.enforcement_model(doc)
         except Exception:                   # too broken to reduce; the errors above say why

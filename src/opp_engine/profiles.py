@@ -43,8 +43,8 @@ def enforcement_model(doc):
 
     The sources become one entry, `summary`, listing each class found once (certified if any copy
     was). Source ids, locators, dataset and field names, datatypes, evidence, descriptions, the
-    field-name hints of concepts and classification settings, and the reviewers' names are left
-    out. Concepts, identifiers, terms, classification settings, rules and purposes stay as they
+    field-name hints of concepts and classification settings, the reviewers' names and the
+    overview (industry, frameworks, data types) are left out. Concepts, identifiers, terms, classification settings, rules and purposes stay as they
     are: text is matched against them. That includes their ids and labels, and a scan names an
     identifier after the field it was found in (`coachees_coachee_id`); rename it in the model if
     that says too much.
@@ -54,7 +54,7 @@ def enforcement_model(doc):
     def entry(cid, e):
         return {"class": cid, "confidence": e[0], "status": "certified" if e[1] else "proposed"}
 
-    out = copy.deepcopy({k: v for k, v in doc.items() if k not in ("sources", "description", "extensions")})
+    out = copy.deepcopy({k: v for k, v in doc.items() if k not in ("sources", "description", "extensions", "industry", "frameworks", "data_types")})
     out_sources = []
     if fields or topics:
         dataset = {"name": "classes", "type": "table"}

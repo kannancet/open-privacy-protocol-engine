@@ -41,7 +41,8 @@ def scanned(path="acme.scan.yaml"):
 
 
 def overview(doc):
-    return next(e["data"]["overview"] for e in doc["extensions"] if e["vendor_name"] == "opp-engine")
+    assert "extensions" not in doc, "the overview is part of the model now, not a vendor extension"
+    return {k: doc[k] for k in ("industry", "frameworks", "data_types")}
 
 
 def ids(doc):
@@ -74,7 +75,7 @@ def test_scan_then_generate_then_scan_more(work, capsys):
     assert "Wrote acme.opp.yaml:" in out and f"{len(kept)} of {len(every)} fields kept" in out and "Next: opp-engine view" in out
 
     # On top: a description, the industry, the frameworks, and every kind of data with what to do with it.
-    assert list(doc)[:5] == ["opp", "name", "organization", "description", "extensions"]
+    assert list(doc)[:7] == ["opp", "name", "organization", "description", "industry", "frameworks", "data_types"]
     assert doc["description"].startswith("Privacy model of Acme:")
     ov = overview(doc)
     assert ov["industry"]["id"] and {f["id"] for f in ov["frameworks"]} >= {"gdpr", "hipaa"}
@@ -140,6 +141,36 @@ def test_a_model_made_before_there_were_two_steps_is_its_own_scan(work):
     assert 0 < count(doc) < count(full) and overview(doc)["data_types"]
     assert main(["scan", work["exports"]]) == 0                        # and scanning more starts out of it
     assert ids(scanned()) == ["crm_db", "exports"]
+
+
+def test_the_overview_is_derived_and_machines_do_not_get_it(work):
+    import opp_engine.overview as ov
+    assert main(["scan", work["db"], "--org", "Acme"]) == 0 and main(["generate", "--frameworks", "gdpr"]) == 0
+    doc = model()
+    assert [(f["id"], f["basis"]) for f in doc["frameworks"]] == [("gdpr", ov.CHOSEN)]
+
+    # An overview that no longer matches the model is never an input: generating writes it afresh.
+    doc["data_types"][0]["class"] = "nope.nothing"
+    Path("acme.opp.yaml").write_text(yaml.safe_dump(doc, sort_keys=False))
+    assert opp.validate(doc) != []
+    assert main(["generate"]) == 0
+    doc = model()
+    assert [f["id"] for f in doc["frameworks"]] == ["gdpr"] and "nope.nothing" not in {t["class"] for t in doc["data_types"]}
+
+    # The version for machines leaves it out.
+    assert main(["export", "-o", "acme.enforcement.opp.yaml"]) == 0
+    small = model("acme.enforcement.opp.yaml")
+    assert not any(k in small for k in ("industry", "frameworks", "data_types", "description"))
+
+    # 0.2.0a7 and a8 kept the overview in a vendor extension; its choices carry over and it goes.
+    for k in ov.OVERVIEW_KEYS:
+        doc.pop(k)
+    doc["extensions"] = [{"vendor_name": ov.VENDOR, "data": {"overview": {
+        "industry": {"id": "finance", "basis": "set when the model was generated"}, "frameworks_chosen": ["hipaa"]}}}]
+    Path("acme.opp.yaml").write_text(yaml.safe_dump(doc, sort_keys=False))
+    assert main(["generate"]) == 0
+    doc = model()
+    assert doc["industry"]["id"] == "finance" and [f["id"] for f in doc["frameworks"]] == ["hipaa"] and "extensions" not in doc
 
 
 def test_two_places_with_one_name_get_two_ids(work, tmp_path):
