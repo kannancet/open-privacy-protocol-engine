@@ -79,7 +79,8 @@ are skipped).
 Tables become datasets of type `table`; each column becomes a field, named as in the database.
 
 ```bash
-opp-engine scan postgres://readonly@db.internal/crm --industry 541511 --report review.md
+opp-engine scan postgres://readonly@db.internal/crm
+opp-engine generate --industry 541511 --report review.md
 ```
 
 ## NoSQL databases
@@ -151,8 +152,8 @@ The page is fetched once and read as a document.
 ## Combining sources and keeping the model current
 
 - Pass several sources in one run; each becomes its own `source` in the model.
-- Re-run with `--merge acme.opp.yaml` to keep entries people already **certified** and add only new findings.
-- Add `--industry <NAICS code>` so the review report lists classes your industry usually holds that were not
+- Scan again and run `opp-engine generate`: entries people already **certified** are kept. With the one-go form for scripts, pass `--merge acme.opp.yaml` for the same.
+- Add `--industry <NAICS code>` to `generate` so the overview names your industry and the review report lists classes your industry usually holds that were not
   found.
 - OPP Model finds names, addresses and topics in free-text columns too; `generate` downloads and uses it automatically (`--no-opp-model` turns it off).
 
